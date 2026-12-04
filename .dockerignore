@@ -1,0 +1,15 @@
+.venv
+.git
+.github
+tests
+docs
+data
+dist
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.coverage
+.dockerignore
+Dockerfile
+docker-compose.yml

@@ -40,3 +40,8 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.uv]
+# fastapi 0.165 calls opentelemetry._logs.get_logger() with the pre-1.46 signature; every request fails with
+# opentelemetry-api 1.46. Drop this once fastapi catches up.
+constraint-dependencies = ["opentelemetry-api<1.46"]

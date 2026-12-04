@@ -1,0 +1,299 @@
+"""What the frame plays: the cycle over ready files in switched-on albums, the settings people change in the web UI,
+and the JSON the frame and the web UI read (docs/frame-contract.md, docs/web-api.md).
+
+State that must survive a restart (album switches, settings, the cycle) is saved to state.json.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import random
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from . import __version__, offline
+from .catalog import Catalog, Entry, Status
+from .config import Config
+from .cycle import Cycle, Now
+from .models import Kind
+
+log = logging.getLogger(__name__)
+
+STATE_FORMAT = 1
+MIN_DISPLAY, MAX_DISPLAY = 10, 86_400
+MIN_TRANSITION, MAX_TRANSITION = 0.0, 10.0
+
+
+def media_url(rel: str) -> str:
+    return "/media/" + rel
+
+
+class UnknownAlbum(KeyError):
+    pass
+
+
+class Player:
+    def __init__(
+        self,
+        config: Config,
+        catalog: Catalog,
+        *,
+        clock: Callable[[], float] = time.time,
+        rng: random.Random | None = None,
+    ) -> None:
+        self.config, self.catalog, self._clock = config, catalog, clock
+        self._rng = rng or random.Random()
+        self._lock = threading.RLock()
+        self._albums: dict[str, bool] = {}  # only albums someone switched; new albums are on
+        self.transition = config.default_transition_seconds
+        self.cycle = Cycle(config.default_display_seconds, now=clock, rng=self._rng)
+        self._synced: tuple[int, int] | None = None  # (catalog version, album switches version) last synced
+        self._albums_version = 0
+        self._saved_now: str | None = None
+        self._offline: tuple[tuple[int, int], list[Entry]] | None = None
+
+    # ---- state.json ----
+
+    @property
+    def _path(self) -> Path:
+        return self.config.data_dir / "state.json"
+
+    def load(self) -> None:
+        try:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError) as e:
+            log.warning("ignoring unreadable %s: %s", self._path, e)
+            return
+        if data.get("format") != STATE_FORMAT:
+            return
+        with self._lock:
+            self._albums = {str(k): bool(v) for k, v in (data.get("albums") or {}).items()}
+            s = data.get("settings") or {}
+            self.transition = _clamp(
+                float(s.get("transition_seconds", self.transition)), MIN_TRANSITION, MAX_TRANSITION
+            )
+            try:
+                self.cycle = Cycle.from_dict(data["cycle"], now=self._clock, rng=self._rng)
+            except Exception as e:  # an old or damaged cycle: start a fresh one
+                log.warning("starting a new cycle: %s", e)
+            if "display_seconds" in s:
+                self.cycle.display_seconds = _clamp(float(s["display_seconds"]), MIN_DISPLAY, MAX_DISPLAY)
+            self._synced = None
+
+    def save(self) -> None:
+        with self._lock:
+            data = {
+                "format": STATE_FORMAT,
+                "albums": self._albums,
+                "settings": {"display_seconds": self.cycle.display_seconds, "transition_seconds": self.transition},
+                "cycle": self.cycle.to_dict(),
+            }
+        self.config.data_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self._path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self._path)
+
+    def _save_quietly(self) -> None:
+        try:
+            self.save()
+        except OSError as e:
+            log.error("cannot save the state: %s", e)
+
+    # ---- the cycle ----
+
+    def _enabled(self, album: str) -> bool:
+        return self._albums.get(album, True)
+
+    def _sync(self) -> None:
+        """Brings the cycle in line with what can play. Cheap when nothing changed."""
+        stamp = (self.catalog.version, self._albums_version)
+        if stamp == self._synced:
+            return
+        self.cycle.sync(
+            e.key for e in self.catalog.entries() if e.status is Status.READY and self._enabled(e.source.album)
+        )
+        self._synced = stamp
+
+    def _now(self) -> tuple[Now, Entry] | None:
+        """The current item and its entry. Call with the lock held."""
+        self._sync()
+        for _ in range(3):  # the entry can vanish between sync and lookup; sync again then
+            now = self.cycle.current()
+            if now is None:
+                return None
+            entry = self.catalog.get(now.id)
+            if entry is not None and entry.status is Status.READY:
+                if now.id != self._saved_now:  # save when the item changes, so a restart resumes it
+                    self._saved_now = now.id
+                    self._save_quietly()
+                return now, entry
+            self._synced = None
+            self._sync()
+        return None
+
+    def next(self) -> None:
+        with self._lock:
+            self._sync()
+            self.cycle.next()
+            self._save_quietly()
+
+    def prev(self) -> None:
+        with self._lock:
+            self._sync()
+            self.cycle.prev()
+            self._save_quietly()
+
+    # ---- settings ----
+
+    def set_album(self, name: str, enabled: bool) -> None:
+        with self._lock:
+            if name not in self.catalog.albums():
+                raise UnknownAlbum(name)
+            if self._enabled(name) == enabled:
+                return
+            self._albums[name] = enabled
+            self._albums_version += 1
+            self._save_quietly()
+
+    def set_settings(self, display_seconds: float | None = None, transition_seconds: float | None = None) -> None:
+        with self._lock:
+            if display_seconds is not None:
+                self.cycle.display_seconds = _clamp(display_seconds, MIN_DISPLAY, MAX_DISPLAY)
+            if transition_seconds is not None:
+                self.transition = _clamp(transition_seconds, MIN_TRANSITION, MAX_TRANSITION)
+            self._save_quietly()
+
+    # ---- what the frame reads ----
+
+    def frame_state(self) -> dict[str, Any]:
+        """GET /api/frame/state."""
+        with self._lock:
+            cur = self._now()
+            nxt = self.catalog.get(self.cycle.peek_next() or "") if cur else None
+            state: dict[str, Any] = {
+                "item": _frame_item(cur[1]) if cur else None,
+                "transition": self.transition,
+                "poll_ms": self.config.poll_ms,
+                "blank": False,
+            }
+            if cur:
+                state["remaining_ms"] = int(cur[0].remaining * 1000)
+            if nxt is not None and nxt.status is Status.READY and cur and nxt.key != cur[1].key:
+                state["next"] = _frame_item(nxt)
+            return state
+
+    def playlist(self) -> dict[str, Any]:
+        """GET /api/frame/playlist: the offline copy (pictures only, within the budget; see ADR 0001)."""
+        with self._lock:
+            chosen = self._offline_entries()
+            duration = int(self.cycle.display_seconds)
+            transition = self.transition
+        items = []
+        for e in chosen:
+            item = _frame_item(e)
+            item.update(duration=duration, size=e.rendition.size if e.rendition else 0)
+            items.append(item)
+        return {"items": items, "source": {"name": "eo1bian-server", "shuffle": True}, "transition": transition}
+
+    def _offline_entries(self) -> list[Entry]:
+        stamp = (self.catalog.version, self._albums_version)
+        if self._offline and self._offline[0] == stamp:
+            return self._offline[1]
+        pictures = {
+            e.key: e
+            for e in self.catalog.entries()
+            if e.status is Status.READY
+            and e.rendition
+            and e.rendition.kind is Kind.PICTURE
+            and self._enabled(e.source.album)
+        }
+        ids = offline.choose(((k, e.rendition.size) for k, e in pictures.items()), self.config.offline_budget_bytes)  # type: ignore[union-attr]
+        chosen = [pictures[i] for i in ids]
+        self._offline = (stamp, chosen)
+        return chosen
+
+    # ---- what the web UI reads ----
+
+    def status(self) -> dict[str, Any]:
+        """GET /api/ui/status (docs/web-api.md)."""
+        with self._lock:
+            cur = self._now()
+            nxt = self.catalog.get(self.cycle.peek_next() or "") if cur else None
+            offline_entries = self._offline_entries()
+            albums_on = dict(self._albums)
+            display, transition = self.cycle.display_seconds, self.transition
+        entries = self.catalog.entries()
+        counts: dict[str, dict[str, int]] = {name: {s.value: 0 for s in Status} for name in self.catalog.albums()}
+        rejected = []
+        for e in entries:
+            counts.setdefault(e.source.album, {s.value: 0 for s in Status})[e.status.value] += 1
+            if e.status is Status.REJECTED and e.rejection:
+                rejected.append(
+                    {
+                        "path": e.source.rel,
+                        "album": e.source.album,
+                        "reason": e.rejection.reason.value,
+                        "detail": e.rejection.detail,
+                    }
+                )
+        rejected.sort(key=lambda r: r["path"])
+        work, waiting = self.catalog.work()
+        return {
+            "now": _ui_item(cur[1], cur[0]) if cur else None,
+            "next": _ui_item(nxt) if nxt is not None and nxt.status is Status.READY else None,
+            "albums": [{"name": name, "enabled": albums_on.get(name, True), **c} for name, c in sorted(counts.items())],
+            "rejected": rejected,
+            "work": {
+                "current": {"path": work[0], "started_at": work[1]} if work else None,
+                "waiting": waiting,
+            },
+            "settings": {"display_seconds": display, "transition_seconds": transition},
+            "offline": {
+                "items": len(offline_entries),
+                "bytes": sum(e.rendition.size for e in offline_entries if e.rendition),
+                "budget_bytes": self.config.offline_budget_bytes,
+            },
+            "scan": {"last_at": self.catalog.last_scan_at, "running": self.catalog.scanning},
+            "version": __version__,
+        }
+
+
+def _frame_item(e: Entry) -> dict[str, Any]:
+    r = e.rendition
+    assert r is not None
+    item: dict[str, Any] = {"id": e.key, "title": e.source.title}
+    if r.kind is Kind.VIDEO:
+        item["type"] = "video"
+        item["native"] = {"url": media_url(r.file)}
+        if r.poster:
+            item["poster"] = item["url"] = media_url(r.poster)
+    else:
+        item["type"] = "image"
+        item["url"] = media_url(r.file)
+    return item
+
+
+def _ui_item(e: Entry, now: Now | None = None) -> dict[str, Any]:
+    r = e.rendition
+    assert r is not None
+    d: dict[str, Any] = {
+        "id": e.key,
+        "title": e.source.title,
+        "album": e.source.album,
+        "kind": r.kind.value,
+        "preview": media_url(r.poster or r.file) if r.kind is Kind.VIDEO else media_url(r.file),
+    }
+    if now is not None:
+        d.update(started_at=now.started_at, remaining_s=round(now.remaining, 1))
+    return d
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))

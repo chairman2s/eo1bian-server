@@ -1,0 +1,48 @@
+name: eo1bian-server
+services:
+  eo1bian-server:
+    image: ghcr.io/chairman2s/eo1bian-server:latest   # public image, built by GitHub Actions
+    container_name: eo1bian-server
+    ports:
+      - target: 8090
+        published: "8090"          # fixed: the frame's eo1.txt points at this port and is only read at boot
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /DATA/Media/media/EO1                # the library: one folder = one album
+        target: /photos
+        read_only: true
+      - type: bind
+        source: /DATA/AppData/eo1bian-server         # renditions + saved state
+        target: /data
+    environment:
+      TZ: Europe/Oslo
+      MAX_JOBS: "1"
+    restart: unless-stopped
+x-casaos:
+  id: com.chairman2s.eo1bian-server
+  main: eo1bian-server
+  index: /
+  port_map: "8090"
+  scheme: http
+  icon: https://raw.githubusercontent.com/chairman2s/eo1bian-server/main/src/eo1server/static/icon.svg
+  title:
+    en_US: EO1 server
+  tagline:
+    en_US: Streams portrait pictures and videos to an Electric Objects EO1 running eo1bian
+  description:
+    en_US: >-
+      Plays the albums in /DATA/Media/media/EO1 on an Electric Objects EO1 frame over the LAN. Switch albums on
+      or off, set the display time, see rejected files and what is on the frame now. LAN only: no login, so never
+      expose port 8090 through a proxy or tunnel.
+  category: Media
+  architectures:
+    - amd64
+  version: "0.1.0"
+  author: chairman2s
+  developer: chairman2s
+  tips:
+    before_install:
+      en_US: >-
+        Put album folders in /DATA/Media/media/EO1. Then set server=http://192.168.1.13:8090/frame in the frame's
+        eo1.txt and reboot the frame.

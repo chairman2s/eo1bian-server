@@ -1,0 +1,142 @@
+"""The HTTP side: the frame's endpoints (docs/frame-contract.md), the web UI and its API (docs/web-api.md), and the
+renditions themselves."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from importlib.resources import files
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from pydantic import BaseModel, Field
+
+from .catalog import Catalog
+from .config import Config
+from .player import MAX_DISPLAY, MAX_TRANSITION, MIN_DISPLAY, MIN_TRANSITION, Player, UnknownAlbum
+
+log = logging.getLogger(__name__)
+
+_RENDITION_NAME = re.compile(r"^[0-9a-f]{20}(?:\.poster)?\.(?:jpg|mp4)$")
+_IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+class AlbumSwitch(BaseModel):
+    enabled: bool
+
+
+class Settings(BaseModel):
+    display_seconds: float | None = Field(None, ge=MIN_DISPLAY, le=MAX_DISPLAY)
+    transition_seconds: float | None = Field(None, ge=MIN_TRANSITION, le=MAX_TRANSITION)
+
+
+def create_app(
+    config: Config, *, catalog: Catalog | None = None, player: Player | None = None, background: bool = True
+) -> FastAPI:
+    """`background=False` runs no scanner or worker threads (for tests, which drive the catalog themselves)."""
+    catalog = catalog or Catalog(config)
+    player = player or Player(config, catalog)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        config.cache_dir.mkdir(parents=True, exist_ok=True)
+        catalog.load()
+        player.load()
+        if background:
+            catalog.start()
+        log.info("serving %s on port %d", config.photos_dir, config.port)
+        try:
+            yield
+        finally:
+            catalog.stop()  # joins the threads (if any) and saves the catalog
+            player.save()
+
+    app = FastAPI(title="eo1bian-server", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.catalog, app.state.player = catalog, player
+    static = files("eo1server") / "static"
+
+    # ---- the frame ----
+
+    @app.get("/healthz")
+    def healthz() -> dict[str, bool]:
+        return {"ok": True}
+
+    @app.get("/api/frame/state")
+    def frame_state(scr: str | None = None) -> Response:
+        return _json(player.frame_state())
+
+    @app.get("/api/frame/playlist")
+    def frame_playlist(scr: str | None = None) -> Response:
+        return _json(player.playlist())
+
+    @app.post("/api/now/next")
+    def now_next() -> Response:
+        player.next()
+        return _json(player.status())
+
+    @app.post("/api/now/prev")
+    def now_prev() -> Response:
+        player.prev()
+        return _json(player.status())
+
+    @app.get("/media/{folder}/{name}")
+    def rendition(folder: str, name: str) -> FileResponse:
+        if folder not in ("img", "vid") or not _RENDITION_NAME.match(name):
+            raise HTTPException(404)
+        path = config.cache_dir / folder / name
+        if not path.is_file():
+            raise HTTPException(404)
+        media_type = "video/mp4" if name.endswith(".mp4") else "image/jpeg"
+        return FileResponse(path, media_type=media_type, headers=_IMMUTABLE)
+
+    # ---- the web UI ----
+
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> Response:
+        return Response(
+            (static / "index.html").read_bytes(),
+            media_type="text/html; charset=utf-8",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/icon.svg")
+    def icon() -> Response:
+        return Response(
+            (static / "icon.svg").read_bytes(),
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    @app.get("/api/ui/status")
+    def ui_status() -> Response:
+        return _json(player.status())
+
+    @app.post("/api/ui/albums/{name:path}")
+    def ui_album(name: str, body: AlbumSwitch) -> Response:
+        try:
+            player.set_album(name, body.enabled)
+        except UnknownAlbum:
+            raise HTTPException(404, f"no album called {name!r}") from None
+        return _json(player.status())
+
+    @app.put("/api/ui/settings")
+    def ui_settings(body: Settings) -> Response:
+        player.set_settings(body.display_seconds, body.transition_seconds)
+        return _json(player.status())
+
+    @app.post("/api/ui/rescan")
+    def ui_rescan() -> Response:
+        return _json({"started": catalog.request_rescan()})
+
+    return app
+
+
+def _json(data: Any) -> Response:
+    return Response(
+        json.dumps(data, ensure_ascii=False, separators=(",", ":")), media_type="application/json", headers=_NO_STORE
+    )

@@ -7,7 +7,8 @@ A self-hosted picture and video server for an Electric Objects EO1 frame running
 - **Albums:** folders of photos and videos become albums.
 - **Portrait only:** anything that isn't portrait is rejected.
 
-**Status:** design settled ([`docs/design.md`](docs/design.md), [`GLOSSARY.md`](GLOSSARY.md)), no code yet.
+**Status:** v0.1 written, not yet tried on the frame. Design in [`docs/design.md`](docs/design.md), terms in
+[`GLOSSARY.md`](GLOSSARY.md).
 
 ## Docs
 
@@ -21,3 +22,47 @@ A self-hosted picture and video server for an Electric Objects EO1 frame running
   file, SSH, and what was checked on the device.
 - [`docs/frame-setup.md`](docs/frame-setup.md): how the frame is set up today (SSH, paths, GitHub gallery)
   and how to point it at the server.
+
+## Running it
+
+On the ZimaCube: install [`docker-compose.yml`](docker-compose.yml) with ZimaOS **Custom Install**, put album
+folders in `/DATA/Media/media/EO1/`, then point the frame at it (see [`docs/frame-setup.md`](docs/frame-setup.md)).
+The web UI is at `http://192.168.1.13:8090/`.
+
+Locally, with [uv](https://docs.astral.sh/uv/) and ffmpeg installed:
+
+```sh
+uv sync
+PHOTOS_DIR=~/Pictures/eo1 DATA_DIR=/tmp/eo1-data uv run python -m eo1server   # http://localhost:8090/
+uv run pytest            # tests (the ffmpeg ones need ffmpeg/ffprobe on PATH)
+uv run ruff check . && uv run ruff format --check .
+```
+
+**Settings** (environment variables; the defaults suit the frame):
+
+| Variable | Default | |
+|---|---|---|
+| `PHOTOS_DIR` | `/photos` | The library: one folder per album, read-only |
+| `DATA_DIR` | `/data` | Renditions cache, `catalog.json`, `state.json` |
+| `PORT` | `8090` | Keep it fixed: the frame's `eo1.txt` points at it |
+| `RESCAN_SECONDS` | `300` | How often the library is scanned |
+| `MAX_JOBS` | `1` | Renditions made at a time |
+| `NICE` | `10` | Priority of that work, so the NAS stays responsive |
+| `OFFLINE_BUDGET_MB` | `150` | Size of the frame's offline copy |
+| `MAX_VIDEO_SECONDS`, `MAX_VIDEO_MB` | `60`, `35` | Longer or bigger videos are rejected |
+| `DISPLAY_SECONDS`, `TRANSITION_SECONDS` | `900`, `3` | Starting values; then set in the web UI |
+| `LOG_LEVEL`, `ACCESS_LOG` | `INFO`, off | |
+
+## Code
+
+| Module | |
+|---|---|
+| `library.py` | Reads the library: albums and source files |
+| `media.py` | Probes a source file; the portrait and too-long rules |
+| `render.py` | Makes renditions (JPEG / frame-ready MP4 + poster) |
+| `catalog.py` | Every source file's status; the background scan and rendition work |
+| `cycle.py` | The cycle: what is on screen now, next and previous |
+| `offline.py` | Chooses the offline copy |
+| `player.py` | Album switches, settings, and the JSON for the frame and the web UI |
+| `app.py` | The HTTP endpoints ([`frame-contract.md`](docs/frame-contract.md), [`web-api.md`](docs/web-api.md)) |
+| `static/index.html` | The web UI |

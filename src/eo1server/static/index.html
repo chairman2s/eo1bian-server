@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)">
+<title>EO1 server</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root {
+  --bg: #f4f2ee; --card: #fff; --text: #1d2125; --muted: #646b73; --line: #e4e1db;
+  --accent: #2f6f8f; --accent-text: #fff; --accent-soft: #e3eef3; --track: #d8d5cf;
+  --warn: #9a5b12; --warn-soft: #fbefdc; --bad: #a3322b; --bad-soft: #fbe5e3; --ok: #2f7a4f;
+  --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.04);
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121417; --card: #1b1f24; --text: #e7e9eb; --muted: #9aa3ad; --line: #2a3038;
+    --accent: #7db8d6; --accent-text: #0d1a21; --accent-soft: #1f3340; --track: #39414b;
+    --warn: #f0b86a; --warn-soft: #3a2c17; --bad: #f19a92; --bad-soft: #3d201e; --ok: #7fcf9d;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 32px max(12px, env(safe-area-inset-left));
+}
+h1, h2, h3 { margin: 0; font-weight: 600; }
+h1 { font-size: 1.15rem; }
+h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 12px; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.wrap { max-width: 1060px; margin: 0 auto; }
+header { display: flex; align-items: center; gap: 10px; padding: 4px 2px 14px; }
+header img { width: 32px; height: 32px; }
+header .ver { color: var(--muted); font-size: .8rem; }
+.conn { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.conn.ok .dot { background: var(--ok); }
+.conn.bad .dot { background: var(--bad); }
+.banner { display: none; margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-weight: 500; }
+.banner.show { display: block; }
+.grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 780px) {
+  .grid { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; }
+  .col { display: grid; gap: 12px; }
+}
+@media (max-width: 779px) {
+  .col { display: contents; }
+  #c-now { order: 1; } #c-albums { order: 2; } #c-status { order: 3; } #c-set { order: 4; } #c-rej { order: 5; }
+}
+.card { background: var(--card); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); border: 1px solid var(--line); min-width: 0; }
+.muted { color: var(--muted); }
+.small { font-size: .85rem; }
+.empty { color: var(--muted); padding: 6px 0; }
+
+/* Now playing */
+.now { display: flex; gap: 16px; align-items: flex-start; }
+.frame {
+  flex: none; width: clamp(112px, 36vw, 210px); aspect-ratio: 9 / 16; border-radius: 6px; overflow: hidden;
+  background: #0b0d10; border: 6px solid #0b0d10; box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgba(0,0,0,.15);
+  display: grid; place-items: center;
+}
+.frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.frame .none { color: #8a929b; font-size: .8rem; text-align: center; padding: 8px; }
+.info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.title { font-size: 1.2rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tag { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 500; overflow-wrap: anywhere; }
+.count { font-variant-numeric: tabular-nums; font-size: 1.6rem; font-weight: 600; letter-spacing: -.01em; margin-top: 6px; }
+.bar { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .9s linear; }
+.btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.btns .btn { flex: 1 1 auto; padding: 9px 12px; white-space: nowrap; }
+.btn {
+  appearance: none; border: 1px solid var(--line); background: var(--card); border-radius: 10px;
+  padding: 9px 16px; min-height: 42px; cursor: pointer; font-weight: 500;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.btn:disabled { opacity: .5; cursor: default; border-color: var(--line); }
+.btn.sm { padding: 5px 12px; min-height: 34px; font-size: .85rem; }
+.nextup { display: flex; gap: 12px; align-items: center; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.nextup .thumb { flex: none; width: 40px; aspect-ratio: 9/16; border-radius: 3px; overflow: hidden; background: #0b0d10; }
+.nextup .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nextup .t { font-weight: 500; overflow-wrap: anywhere; }
+
+/* Albums */
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.list > li:first-child { border-top: 0; padding-top: 2px; }
+.list .grow { flex: 1; min-width: 0; }
+.name { font-weight: 500; overflow-wrap: anywhere; }
+.off .name { color: var(--muted); }
+.switch { position: relative; flex: none; width: 48px; height: 28px; }
+.switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--track); transition: background .15s; }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::after { transform: translateX(20px); }
+.switch input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.switch input:disabled + span { opacity: .6; }
+.bad-n { color: var(--bad); }
+.warn-n { color: var(--warn); }
+
+/* Settings */
+form .row { display: grid; gap: 4px; margin-bottom: 14px; }
+label { font-weight: 500; }
+.field { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+input[type=number] {
+  width: 7.5em; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); min-height: 42px;
+}
+input[aria-invalid=true] { border-color: var(--bad); }
+.presets { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 4px 11px; font-size: .8rem; cursor: pointer; min-height: 30px; }
+.chip:hover { border-color: var(--accent); }
+.chip[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.saved { color: var(--ok); font-size: .85rem; }
+
+/* Status */
+.stat { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+.stat:first-of-type { border-top: 0; padding-top: 0; }
+.stat .k { font-size: .8rem; color: var(--muted); }
+.path { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .82rem; overflow-wrap: anywhere; }
+.split { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* Rejected */
+.rhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.rhead h2 { margin: 0; }
+select { padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); min-height: 36px; max-width: 100%; }
+.rej > li { display: block; }
+.rej .top { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.reason { flex: none; font-size: .72rem; padding: 1px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-weight: 500; white-space: nowrap; }
+.reason.unreadable { background: var(--bad-soft); color: var(--bad); }
+.more { margin-top: 8px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="icon.svg" alt="">
+    <h1>EO1 server</h1>
+    <span class="ver" id="ver"></span>
+    <span class="conn" id="conn"><span class="dot"></span><span id="connText">Connecting…</span></span>
+  </header>
+  <div class="banner" id="banner" role="alert" aria-live="assertive"></div>
+
+  <main class="grid">
+    <div class="col">
+      <section class="card" id="c-now" aria-labelledby="h-now">
+        <h2 id="h-now">Now on the frame</h2>
+        <div class="now">
+          <div class="frame" id="nowFrame"><span class="none">Nothing playing</span></div>
+          <div class="info">
+            <div class="title" id="nowTitle">Nothing ready to play</div>
+            <div class="meta" id="nowMeta"></div>
+            <div class="count" id="countdown" aria-hidden="true"></div>
+            <div class="sr" id="countSr"></div>
+            <div class="bar" id="progress" hidden><i></i></div>
+            <div class="btns">
+              <button class="btn" id="prev" type="button" disabled>‹ Previous</button>
+              <button class="btn primary" id="next" type="button" disabled>Next ›</button>
+            </div>
+          </div>
+        </div>
+        <div class="nextup" id="nextUp" hidden>
+          <div class="thumb" id="nextThumb"></div>
+          <div class="grow">
+            <div class="small muted">Next up</div>
+            <div class="t" id="nextTitle"></div>
+            <div class="small muted" id="nextMeta"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="c-set" aria-labelledby="h-set">
+        <h2 id="h-set">Settings</h2>
+        <form id="settings" novalidate>
+          <div class="row">
+            <label for="display">Display time</label>
+            <div class="field">
+              <input id="display" type="number" inputmode="decimal" min="0.17" max="1440" step="any" aria-describedby="displayHint"> <span>minutes</span>
+            </div>
+            <div class="presets" role="group" aria-label="Display time presets">
+              <button type="button" class="chip" data-min="1">1 min</button>
+              <button type="button" class="chip" data-min="5">5 min</button>
+              <button type="button" class="chip" data-min="15">15 min</button>
+              <button type="button" class="chip" data-min="30">30 min</button>
+              <button type="button" class="chip" data-min="60">1 h</button>
+            </div>
+            <div class="small muted" id="displayHint">How long each item stays on the frame. 10 seconds to 24 hours.</div>
+          </div>
+          <div class="row">
+            <label for="transition">Transition</label>
+            <div class="field">
+              <input id="transition" type="number" inputmode="decimal" min="0" max="10" step="0.5" aria-describedby="transHint"> <span>seconds</span>
+            </div>
+            <div class="small muted" id="transHint">Fade between items. 0 to 10 seconds.</div>
+          </div>
+          <div class="field">
+            <button class="btn primary" type="submit" id="save" disabled>Save</button>
+            <span class="saved" id="saved" role="status" aria-live="polite"></span>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="card" id="c-albums" aria-labelledby="h-albums">
+        <h2 id="h-albums">Albums</h2>
+        <ul class="list" id="albums"></ul>
+        <div class="empty" id="albumsEmpty" hidden>No albums yet. Put album folders in the library.</div>
+      </section>
+
+      <section class="card" id="c-status" aria-labelledby="h-status">
+        <h2 id="h-status">Status</h2>
+        <div class="stat">
+          <span class="k">Renditions</span>
+          <div id="work"></div>
+        </div>
+        <div class="stat">
+          <span class="k">Offline copy</span>
+          <div id="offline"></div>
+          <div class="bar" id="offBar" role="meter" aria-label="Offline copy size" aria-valuemin="0"><i></i></div>
+        </div>
+        <div class="stat">
+          <span class="k">Library scan</span>
+          <div class="split">
+            <span id="scan"></span>
+            <button class="btn sm" type="button" id="rescan">Rescan now</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="c-rej" aria-labelledby="h-rej">
+        <div class="rhead">
+          <h2 id="h-rej">Rejected files</h2>
+          <label class="sr" for="rejAlbum">Show rejected files from</label>
+          <select id="rejAlbum" hidden></select>
+        </div>
+        <ul class="list rej" id="rejected"></ul>
+        <div class="empty" id="rejEmpty">No rejected files.</div>
+        <button class="btn sm more" type="button" id="rejMore" hidden aria-controls="rejected"></button>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+"use strict";
+(() => {
+  const POLL_MS = 5000, REJ_SHOW = 12;
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+
+  let status = null, fetchedAt = 0, seq = 0, applied = 0, timer = 0, inflight = false;
+  let settingsDirty = false, rejAll = false, rejKey = "", albumKey = "", refreshAtZero = true;
+  const pending = new Set();
+
+  // ---- formatting ----
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  function clock(s) {
+    s = Math.max(0, Math.round(s));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    const pad = (v) => String(v).padStart(2, "0");
+    return h ? `${h}:${pad(m)}:${pad(x)}` : `${m}:${pad(x)}`;
+  }
+  function spoken(s) {
+    s = Math.max(0, Math.round(s));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    const parts = [];
+    if (h) parts.push(`${h} h`);
+    if (m) parts.push(`${m} min`);
+    if (x && !h) parts.push(`${x} s`);
+    return parts.join(" ") || "0 s";
+  }
+  function ago(ts) {
+    if (!ts) return "never";
+    const s = Date.now() / 1000 - ts;
+    if (s < 45) return "just now";
+    if (s < 3600) return `${Math.round(s / 60)} min ago`;
+    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+    return new Date(ts * 1000).toLocaleString();
+  }
+  function bytes(n) {
+    const mb = n / 1048576;
+    return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+  }
+  const safeUrl = (u) => (typeof u === "string" && /^(\/(?!\/)|https?:\/\/)/.test(u) ? u : null);
+  const kindName = (k) => (k === "video" ? "Video" : "Picture");
+
+  // ---- network ----
+  async function api(method, url, body) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 10000);
+    try {
+      const r = await fetch(url, {
+        method, signal: ctl.signal, cache: "no-store",
+        headers: body ? { "Content-Type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      let data = null;
+      try { data = await r.json(); } catch { /* not JSON */ }
+      if (!r.ok) {
+        let msg = `${r.status} ${r.statusText}`;
+        const d = data && data.detail;
+        if (typeof d === "string") msg = d;
+        else if (Array.isArray(d) && d.length) msg = d.map((x) => x.msg || "").filter(Boolean).join("; ") || msg;
+        const err = new Error(msg); err.http = r.status; throw err;
+      }
+      return data;
+    } finally { clearTimeout(t); }
+  }
+
+  let bannerTimer = 0, offline = false;
+  function banner(msg, sticky) {
+    const b = $("banner");
+    clearTimeout(bannerTimer);
+    b.textContent = msg || "";
+    b.classList.toggle("show", !!msg);
+    if (msg && !sticky) bannerTimer = setTimeout(() => { if (!offline) banner(""); }, 7000);
+  }
+  function setConn(ok) {
+    offline = !ok;
+    $("conn").className = "conn " + (ok ? "ok" : "bad");
+    $("connText").textContent = ok ? "Connected" : "No connection";
+    if (ok && $("banner").dataset.kind === "conn") { $("banner").dataset.kind = ""; banner(""); }
+    if (!ok) { $("banner").dataset.kind = "conn"; banner("Can't reach the server. Retrying every few seconds…", true); }
+  }
+
+  async function poll() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    if (!inflight) {
+      inflight = true;
+      const my = ++seq;
+      try { apply(await api("GET", "/api/ui/status"), my); setConn(true); }
+      catch { setConn(false); }
+      finally { inflight = false; }
+    }
+    if (!document.hidden) timer = setTimeout(poll, POLL_MS);
+  }
+
+  // Runs an action that returns the new status; applies it at once.
+  async function act(method, url, body, btn) {
+    const my = ++seq;
+    if (btn) btn.disabled = true;
+    try {
+      const s = await api(method, url, body);
+      setConn(true);
+      if (s && typeof s === "object" && "albums" in s) apply(s, my);
+      return s;
+    } catch (e) {
+      if (e.http) banner(`Couldn't do that: ${e.message}`);
+      else setConn(false);
+      throw e;
+    } finally {
+      if (btn) btn.disabled = false;
+      if (status) renderNow(); // re-evaluate button states
+    }
+  }
+
+  // ---- render ----
+  function apply(s, my) {
+    if (!s || my < applied) return; // an older reply arriving late
+    applied = my;
+    status = s; fetchedAt = performance.now(); refreshAtZero = !!(s.now && s.now.remaining_s > 1);
+    $("ver").textContent = s.version ? `v${s.version}` : "";
+    renderNow(); renderAlbums(); renderSettings(); renderStatus(); renderRejected();
+    tick();
+  }
+
+  function setImg(box, url, alt) {
+    let img = box.querySelector("img");
+    url = safeUrl(url);
+    if (!url) { box.replaceChildren(el("span", "none", "No preview")); return; }
+    if (!img) { img = el("img"); img.decoding = "async"; box.replaceChildren(img); }
+    if (img.getAttribute("src") !== url) img.src = url;
+    img.alt = alt;
+  }
+
+  function renderNow() {
+    const n = status.now, nx = status.next;
+    const has = !!n;
+    if (has) {
+      setImg($("nowFrame"), n.preview, `Now on the frame: ${n.title}`);
+      $("nowTitle").textContent = n.title || "Untitled";
+      const meta = $("nowMeta");
+      meta.replaceChildren(el("span", "tag", n.album), el("span", "small muted", kindName(n.kind)));
+    } else {
+      $("nowFrame").replaceChildren(el("span", "none", "Nothing playing"));
+      $("nowTitle").textContent = "Nothing ready to play";
+      $("nowMeta").replaceChildren(el("span", "small muted", "Switch on an album with ready files."));
+    }
+    $("progress").hidden = !has;
+    $("prev").disabled = $("next").disabled = !has;
+
+    $("nextUp").hidden = !nx;
+    if (nx) {
+      setImg($("nextThumb"), nx.preview, "");
+      $("nextTitle").textContent = nx.title || "Untitled";
+      $("nextMeta").textContent = `${nx.album} · ${kindName(nx.kind)}`;
+    }
+  }
+
+  function tick() {
+    if (!status || !status.now) { $("countdown").textContent = ""; $("countSr").textContent = ""; return; }
+    const left = Math.max(0, (status.now.remaining_s || 0) - (performance.now() - fetchedAt) / 1000);
+    const total = (status.settings && status.settings.display_seconds) || 1;
+    $("countdown").textContent = clock(left);
+    $("countSr").textContent = `${spoken(left)} left`;
+    $("countdown").title = `${spoken(left)} left of ${spoken(total)}`;
+    $("progress").firstElementChild.style.width = `${Math.min(100, Math.max(0, 100 * (1 - left / total)))}%`;
+    if (left <= 0 && refreshAtZero) { refreshAtZero = false; setTimeout(poll, 1200); }
+  }
+
+  function renderAlbums() {
+    const list = $("albums"), albums = status.albums || [];
+    $("albumsEmpty").hidden = albums.length > 0;
+    const key = JSON.stringify(albums);
+    if (key === albumKey && !pending.size) return;
+    albumKey = key;
+    const focusName = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.album : null;
+    const frag = document.createDocumentFragment();
+    for (const a of albums) {
+      const li = el("li", a.enabled ? "" : "off");
+      const id = "al-" + Math.random().toString(36).slice(2, 9);
+      const body = el("div", "grow");
+      const lab = el("label", "name", a.name); lab.htmlFor = id;
+      const counts = el("div", "small muted");
+      counts.append(`${a.ready} ready`);
+      if (a.waiting) { counts.append(" · "); counts.append(el("span", "warn-n", `${a.waiting} waiting`)); }
+      if (a.rejected) { counts.append(" · "); counts.append(el("span", "bad-n", `${a.rejected} rejected`)); }
+      body.append(lab, counts);
+      const sw = el("span", "switch");
+      const cb = el("input"); cb.type = "checkbox"; cb.id = id; cb.setAttribute("role", "switch");
+      cb.checked = !!a.enabled; cb.dataset.album = a.name; cb.disabled = pending.has(a.name);
+      cb.addEventListener("change", () => toggleAlbum(a.name, cb));
+      sw.append(cb, el("span"));
+      li.append(body, sw);
+      frag.append(li);
+    }
+    list.replaceChildren(frag);
+    if (focusName != null) {
+      for (const cb of list.querySelectorAll("input")) if (cb.dataset.album === focusName) cb.focus();
+    }
+  }
+
+  async function toggleAlbum(name, cb) {
+    const want = cb.checked;
+    pending.add(name); cb.disabled = true;
+    try { await act("POST", `/api/ui/albums/${encodeURIComponent(name)}`, { enabled: want }); }
+    catch { cb.checked = !want; }
+    finally { pending.delete(name); albumKey = ""; if (status) renderAlbums(); }
+  }
+
+  function renderSettings() {
+    const st = status.settings || {};
+    if (!settingsDirty && !$("settings").contains(document.activeElement)) {
+      $("display").value = st.display_seconds != null ? +(st.display_seconds / 60).toFixed(2) : "";
+      $("transition").value = st.transition_seconds != null ? st.transition_seconds : "";
+      validate();
+    }
+    markPreset();
+  }
+
+  function markPreset() {
+    const v = parseFloat($("display").value);
+    for (const c of document.querySelectorAll(".chip")) c.setAttribute("aria-pressed", String(+c.dataset.min === v));
+  }
+
+  function readForm() {
+    const d = parseFloat($("display").value), t = parseFloat($("transition").value);
+    const ds = Math.round(d * 60);
+    return { ds, t, dOk: Number.isFinite(d) && ds >= 10 && ds <= 86400, tOk: Number.isFinite(t) && t >= 0 && t <= 10 };
+  }
+  function validate() {
+    const f = readForm();
+    $("display").setAttribute("aria-invalid", String(!f.dOk));
+    $("transition").setAttribute("aria-invalid", String(!f.tOk));
+    const st = (status && status.settings) || {};
+    const changed = f.ds !== st.display_seconds || f.t !== st.transition_seconds;
+    $("save").disabled = !(f.dOk && f.tOk && changed);
+    $("displayHint").textContent = f.dOk
+      ? `${spoken(f.ds)} per item. 10 seconds to 24 hours.`
+      : "Enter 0.17 to 1440 minutes (10 seconds to 24 hours).";
+    return f;
+  }
+
+  function renderStatus() {
+    const w = status.work || {}, cur = w.current;
+    const work = $("work");
+    if (cur) {
+      const line = el("div"); line.append("Making ", el("span", "path", cur.path));
+      const sub = el("div", "small muted",
+        `for ${spoken(Date.now() / 1000 - cur.started_at)}${w.waiting ? ` · ${plural(w.waiting, "file")} waiting` : ""}`);
+      work.replaceChildren(line, sub);
+    } else {
+      work.replaceChildren(el("div", "", w.waiting ? `${plural(w.waiting, "file")} waiting` : "Idle: every file is ready"));
+    }
+
+    const o = status.offline || {};
+    const pct = o.budget_bytes ? Math.min(100, (100 * (o.bytes || 0)) / o.budget_bytes) : 0;
+    $("offline").textContent = `${plural(o.items || 0, "picture")}, ${bytes(o.bytes || 0)} of ${bytes(o.budget_bytes || 0)}`;
+    const bar = $("offBar");
+    bar.firstElementChild.style.width = pct + "%";
+    bar.setAttribute("aria-valuemax", String(o.budget_bytes || 0));
+    bar.setAttribute("aria-valuenow", String(o.bytes || 0));
+    bar.setAttribute("aria-valuetext", `${Math.round(pct)}% of budget`);
+
+    const sc = status.scan || {};
+    $("scan").textContent = sc.running ? "Scanning the library…" : `Last scan ${ago(sc.last_at)}`;
+    $("rescan").disabled = !!sc.running;
+  }
+
+  function renderRejected() {
+    const all = status.rejected || [];
+    const sel = $("rejAlbum");
+    const albums = [...new Set(all.map((r) => r.album))].sort();
+    const key = JSON.stringify(all) + "|" + rejAll + "|" + sel.value;
+    if (key === rejKey) return;
+    // album filter
+    const cur = sel.value;
+    sel.hidden = albums.length < 2;
+    const opts = [el("option", "", `All albums (${all.length})`)]; opts[0].value = "";
+    for (const a of albums) {
+      const o = el("option", "", `${a} (${all.filter((r) => r.album === a).length})`); o.value = a; opts.push(o);
+    }
+    sel.replaceChildren(...opts);
+    sel.value = albums.includes(cur) ? cur : "";
+    rejKey = JSON.stringify(all) + "|" + rejAll + "|" + sel.value;
+
+    const shown = sel.value ? all.filter((r) => r.album === sel.value) : all;
+    $("h-rej").textContent = all.length ? `Rejected files (${all.length})` : "Rejected files";
+    $("rejEmpty").hidden = shown.length > 0;
+    const list = shown.slice(0, rejAll ? shown.length : REJ_SHOW);
+    const frag = document.createDocumentFragment();
+    for (const r of list) {
+      const li = el("li");
+      const top = el("div", "top");
+      top.append(el("span", "path", r.path), el("span", "reason " + (r.reason === "unreadable" ? "unreadable" : ""), r.reason));
+      li.append(top);
+      if (r.detail) li.append(el("div", "small muted", r.detail));
+      frag.append(li);
+    }
+    $("rejected").replaceChildren(frag);
+    const more = $("rejMore");
+    more.hidden = shown.length <= REJ_SHOW;
+    more.textContent = rejAll ? "Show fewer" : `Show all ${shown.length}`;
+    more.setAttribute("aria-expanded", String(rejAll));
+  }
+
+  // ---- events ----
+  $("next").addEventListener("click", () => act("POST", "/api/now/next", null, $("next")).catch(() => {}));
+  $("prev").addEventListener("click", () => act("POST", "/api/now/prev", null, $("prev")).catch(() => {}));
+  $("rescan").addEventListener("click", async () => {
+    const b = $("rescan");
+    try {
+      const r = await act("POST", "/api/ui/rescan", null, b);
+      $("scan").textContent = r && r.started === false ? "A scan is already running…" : "Scanning the library…";
+      b.disabled = true;
+      setTimeout(poll, 1500);
+    } catch { /* shown */ }
+  });
+  $("rejAlbum").addEventListener("change", () => { rejAll = false; rejKey = ""; renderRejected(); });
+  $("rejMore").addEventListener("click", () => { rejAll = !rejAll; rejKey = ""; renderRejected(); });
+
+  for (const id of ["display", "transition"]) {
+    $(id).addEventListener("input", () => { settingsDirty = true; $("saved").textContent = ""; validate(); markPreset(); });
+  }
+  for (const c of document.querySelectorAll(".chip")) {
+    c.addEventListener("click", () => {
+      $("display").value = c.dataset.min; settingsDirty = true; $("saved").textContent = ""; validate(); markPreset();
+    });
+  }
+  $("settings").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = validate();
+    if (!f.dOk || !f.tOk) return;
+    try {
+      await act("PUT", "/api/ui/settings", { display_seconds: f.ds, transition_seconds: f.t }, $("save"));
+      settingsDirty = false;
+      $("saved").textContent = "Saved";
+      setTimeout(() => { $("saved").textContent = ""; }, 4000);
+      if (document.activeElement && $("settings").contains(document.activeElement)) document.activeElement.blur();
+      renderSettings();
+    } catch { validate(); }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(timer);
+    else poll();
+  });
+  setInterval(() => { if (!document.hidden) tick(); }, 1000);
+  poll();
+})();
+</script>
+</body>
+</html>

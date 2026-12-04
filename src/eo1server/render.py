@@ -15,12 +15,47 @@ Owned by the media work. Contract:
         Files appear atomically (written to a temp name, then os.replace). Directories are created as needed.
         ffmpeg runs at the given niceness. Raises RenderError(detail) on failure, leaving no partial files.
         Rendition.file/poster are relative to cache_dir ("vid/<key>.mp4", "img/<key>.poster.jpg").
+
+Notes: pictures are made in-process with Pillow, at the server's own niceness (only ffmpeg is niced).
+Animations (GIF, animated webp/png) are decoded with Pillow and piped to ffmpeg as raw frames, so they work
+whatever ffmpeg's webp decoder supports. Besides RenderError, OSError gets through when the source cannot be
+opened (gone, no permission) or ffmpeg is not installed: things to retry, not reasons to reject the file.
 """
+
 from __future__ import annotations
 
+import bisect
+import contextlib
+import io
+import math
+import os
+import subprocess
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
-from .models import MediaInfo, Rendition
+from PIL import Image, ImageCms, ImageFilter
+
+from .media import ANIMATION_EXT, VIDEO_EXT, exif_orientation, frame_durations_ms, run_tool, stderr_summary
+from .models import Kind, MediaInfo, Rendition
+
+W, H = 1080, 1920  # portrait panel as the viewer sees it
+VW, VH = 1920, 1080  # video as the decoder outputs it (portrait sources turned)
+MIN_LOOP_S = 12.0
+RENDER_TIMEOUT = 3600.0
+FRAME_TIMEOUT = 300.0
+
+_SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
+# EXIF orientation -> the transpose that makes the stored pixels upright (as ImageOps.exif_transpose)
+_TRANSPOSE = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
 
 
 class RenderError(Exception):
@@ -28,4 +63,230 @@ class RenderError(Exception):
 
 
 def render(src: Path, info: MediaInfo, cache_dir: Path, key: str, nice: int = 10) -> Rendition:
-    raise NotImplementedError
+    src, cache_dir = Path(src), Path(cache_dir)
+    img_dir = cache_dir / "img"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    if info.kind is Kind.PICTURE:
+        dst = img_dir / f"{key}.jpg"
+        with _temp(img_dir, key, ".jpg") as tmp:
+            _render_picture(src, tmp, nice)
+            os.replace(tmp, dst)
+        return Rendition(Kind.PICTURE, f"img/{key}.jpg", dst.stat().st_size)
+
+    vid_dir = cache_dir / "vid"
+    vid_dir.mkdir(parents=True, exist_ok=True)
+    dst, poster = vid_dir / f"{key}.mp4", img_dir / f"{key}.poster.jpg"
+    with _temp(vid_dir, key, ".mp4") as tmp_mp4, _temp(img_dir, key, ".jpg") as tmp_jpg:
+        _render_video(src, info, tmp_mp4, nice)
+        _render_poster(tmp_mp4, tmp_jpg, nice)
+        os.replace(tmp_jpg, poster)
+        try:
+            os.replace(tmp_mp4, dst)
+        except BaseException:
+            poster.unlink(missing_ok=True)
+            raise
+    return Rendition(Kind.VIDEO, f"vid/{key}.mp4", dst.stat().st_size, poster=f"img/{key}.poster.jpg")
+
+
+@contextlib.contextmanager
+def _temp(directory: Path, key: str, suffix: str) -> Iterator[Path]:
+    """A temp file name next to the destination (same file system, so os.replace is atomic); always removed."""
+    fd, name = tempfile.mkstemp(prefix=f".{key}.", suffix=".tmp" + suffix, dir=directory)
+    os.close(fd)
+    path = Path(name)
+    path.chmod(0o644)  # mkstemp makes it 0600; renditions are served to the frame
+    try:
+        yield path
+    finally:
+        path.unlink(missing_ok=True)
+
+
+# --- pictures ---
+
+
+def _render_picture(src: Path, dst: Path, nice: int) -> None:
+    if src.suffix.lower() in VIDEO_EXT:  # a one-frame "video": ffmpeg gives the frame, already turned upright
+        frame = _ffmpeg_first_frame(src, nice)
+        try:
+            im = Image.open(io.BytesIO(frame))
+            out = _fit_picture(im, orientation=1)
+        except Exception as e:
+            raise RenderError(f"cannot read the video's frame ({_short(e)})") from e
+    else:
+        with open(src, "rb") as f:  # OSError opening the file gets through: it is not about the content
+            try:
+                with Image.open(f) as im:
+                    out = _fit_picture(im, exif_orientation(im))
+            except Exception as e:
+                raise RenderError(f"cannot decode the picture ({_short(e)})") from e
+    try:
+        out.save(dst, "JPEG", quality=92, subsampling=0, optimize=True)
+    except OSError as e:
+        raise RenderError(f"cannot write the picture ({_short(e)})") from e
+
+
+def _fit_picture(im: Image.Image, orientation: int) -> Image.Image:
+    """The first frame, upright, sRGB RGB, scaled to fit exactly inside W×H (build.py's recipe)."""
+    swap = orientation in (5, 6, 7, 8)  # stored sideways: the display size is the stored size turned
+    sw, sh = im.size
+    dw, dh = (sh, sw) if swap else (sw, sh)
+    s = min(W / dw, H / dh)
+    if s < 1:  # JPEG: decode at a reduced scale no smaller than needed (draft size is in stored orientation)
+        im.draft(im.mode, (math.ceil(sw * s), math.ceil(sh * s)))
+    icc = im.info.get("icc_profile")
+    im.load()
+
+    if "transparency" in im.info or im.mode in ("RGBA", "LA", "PA", "RGBa", "La", "P"):
+        im = im.convert("RGBA")
+        bg = Image.new("RGB", im.size, (0, 0, 0))
+        bg.paste(im, mask=im.getchannel("A"))
+        im = bg
+    elif im.mode not in ("RGB", "L", "CMYK"):
+        im = im.convert("RGB")
+
+    # Resize in stored orientation (fewer pixels to turn), then turn
+    sw, sh = im.size
+    dw, dh = (sh, sw) if swap else (sw, sh)
+    s = min(W / dw, H / dh)
+    tw, th = max(1, round(dw * s)), max(1, round(dh * s))
+    target = (th, tw) if swap else (tw, th)
+    shrink = tw < dw
+    if target != im.size:
+        im = im.resize(target, Image.Resampling.LANCZOS, reducing_gap=3.0 if shrink else None)
+
+    if icc:
+        with contextlib.suppress(Exception):  # a broken or mismatched profile: keep the pixels
+            im = ImageCms.profileToProfile(im, ImageCms.ImageCmsProfile(io.BytesIO(icc)), _SRGB, outputMode="RGB")
+    im = im.convert("RGB")
+    if (tw, th) != (dw, dh):
+        im = im.filter(ImageFilter.UnsharpMask(radius=0.8, percent=35 if shrink else 20, threshold=2))
+    if orientation in _TRANSPOSE:
+        im = im.transpose(_TRANSPOSE[orientation])
+    return im
+
+
+def _ffmpeg_first_frame(src: Path, nice: int) -> bytes:
+    code, out, err = _ffmpeg(
+        ["-i", str(src), "-an", "-sn", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"],
+        nice=nice,
+        timeout=FRAME_TIMEOUT,
+    )
+    if code != 0 or not out:
+        raise RenderError(f"ffmpeg could not read the first frame ({stderr_summary(err) or f'exit {code}'})")
+    return out
+
+
+# --- videos ---
+
+
+def _video_args(fps_out: int, tune: str, dst: Path) -> list[str]:
+    """build.py's recipe, after the input: turned clockwise into the panel's raw landscape frame, padded black."""
+    vf = [
+        "transpose=1",
+        f"scale=w={VW}:h={VH}:force_original_aspect_ratio=decrease:flags=lanczos",
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        f"pad={VW}:{VH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1",
+        f"fps={fps_out}",
+        "format=yuv420p",
+    ]
+    return [
+        "-an", "-sn", "-dn", "-vf", ",".join(vf),
+        "-c:v", "libx264", "-preset", "slow", "-tune", tune,
+        "-profile:v", "main", "-level:v", "4.1", "-pix_fmt", "yuv420p",
+        "-crf", "24", "-maxrate", "10M", "-bufsize", "20M", "-g", str(fps_out * 2),
+        "-movflags", "+faststart", "-f", "mp4", str(dst),
+    ]  # fmt: skip
+
+
+def _render_video(src: Path, info: MediaInfo, dst: Path, nice: int) -> None:
+    if src.suffix.lower() in ANIMATION_EXT:
+        _render_animation(src, dst, nice)
+        return
+    fps = info.fps
+    fps_out = 30 if not fps or fps > 30 else max(10, round(fps))
+    dur = info.duration or 0
+    loops = math.ceil(MIN_LOOP_S / dur) - 1 if 0 < dur < MIN_LOOP_S else 0
+    # ffmpeg applies the source's own rotation (display matrix / rotate tag) on input; transpose=1 comes after
+    cmd = (["-stream_loop", str(loops)] if loops else []) + ["-i", str(src), *_video_args(fps_out, "film", dst)]
+    _run_ffmpeg(cmd, nice)
+
+
+def _render_animation(src: Path, dst: Path, nice: int) -> None:
+    """GIF / animated webp / APNG: frames decoded by Pillow, timed by their own durations, sampled at a constant
+    frame rate and piped to ffmpeg as raw RGB."""
+    with open(src, "rb") as f:
+        try:
+            im = Image.open(f)
+            durations = frame_durations_ms(im)
+        except Exception as e:
+            raise RenderError(f"cannot decode the animation ({_short(e)})") from e
+        with im:
+            uniform = len(set(durations)) == 1
+            fps_out = max(10, min(30, round(1000 / durations[0]))) if uniform else 30
+            total_ms = sum(durations)
+            reps = max(1, math.ceil(MIN_LOOP_S * 1000 / total_ms))
+            n_out = max(1, round(reps * total_ms * fps_out / 1000))
+            starts = [0]
+            for d in durations[:-1]:
+                starts.append(starts[-1] + d)
+            w, h = im.size
+            failure: list[Exception] = []
+
+            def frames() -> Iterator[bytes]:
+                current, data = -1, b""
+                for k in range(n_out):
+                    t = (k * 1000 / fps_out) % total_ms
+                    idx = bisect.bisect_right(starts, t) - 1
+                    if idx != current:
+                        try:
+                            im.seek(idx)
+                            data = _rgb_on_black(im).tobytes()
+                        except Exception as e:
+                            failure.append(e)
+                            return
+                        current = idx
+                    yield data
+
+            input_args = ["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{w}x{h}"]
+            input_args += ["-framerate", str(fps_out), "-i", "-"]
+            _run_ffmpeg([*input_args, *_video_args(fps_out, "animation", dst)], nice, stdin_chunks=frames())
+            if failure:
+                raise RenderError(f"cannot decode the animation ({_short(failure[0])})")
+
+
+def _rgb_on_black(im: Image.Image) -> Image.Image:
+    rgba = im.convert("RGBA")
+    bg = Image.new("RGB", rgba.size, (0, 0, 0))
+    bg.paste(rgba, mask=rgba.getchannel("A"))
+    return bg
+
+
+def _render_poster(video: Path, dst: Path, nice: int) -> None:
+    vf = f"transpose=2,scale=w='min({W},iw)':h='min({H},ih)':force_original_aspect_ratio=decrease"
+    cmd = ["-i", str(video), "-frames:v", "1", "-vf", vf, "-q:v", "3", "-update", "1", "-f", "image2", str(dst)]
+    code, _, err = _ffmpeg(cmd, nice=nice, timeout=FRAME_TIMEOUT)
+    if code != 0 or dst.stat().st_size == 0:
+        raise RenderError(f"poster failed: {stderr_summary(err) or f'exit {code}'}")
+
+
+def _run_ffmpeg(args: list[str], nice: int, stdin_chunks: Iterator[bytes] | None = None) -> None:
+    code, _, err = _ffmpeg(args, nice=nice, timeout=RENDER_TIMEOUT, stdin_chunks=stdin_chunks)
+    if code != 0:
+        raise RenderError(f"ffmpeg failed: {stderr_summary(err) or f'exit {code}'}")
+
+
+def _ffmpeg(
+    args: list[str], *, nice: int, timeout: float, stdin_chunks: Iterator[bytes] | None = None
+) -> tuple[int, bytes, str]:
+    cmd = ["ffmpeg", "-hide_banner", "-v", "error", "-y"]
+    if stdin_chunks is None:
+        cmd.append("-nostdin")
+    try:
+        return run_tool(cmd + args, nice=nice, timeout=timeout, stdin_chunks=stdin_chunks)
+    except subprocess.TimeoutExpired as e:
+        raise RenderError(f"ffmpeg took longer than {timeout / 60:.0f} min") from e
+
+
+def _short(e: Exception) -> str:
+    s = str(e).strip() or type(e).__name__
+    return s if len(s) <= 120 else s[:117] + "…"
