@@ -22,3 +22,6 @@ server has run reliably for a few days; until then it stays as the fallback.
 - During an outage the frame shows a still slideshow, never videos. This is deliberate, not a bug.
 - Clearing the repo on the frame's control page is what lets `gallery-sync.py` start fetching
   `/api/frame/playlist`; with a repo still set, the server's offline copy is never fetched.
+- **Blocked by an eo1bian bug (2026-12-04):** with `source=auto` the frame never returns from a local copy to
+  the server (see `docs/upstream/0001-issue.md`). Until the fix ships, the frame runs with `source=server` and
+  uses no offline copy at all.

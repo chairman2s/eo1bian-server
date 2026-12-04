@@ -1,0 +1,57 @@
+diff --git i/overlay/usr/local/lib/eo1/player-layers.py w/overlay/usr/local/lib/eo1/player-layers.py
+index dea592a..569e957 100644
+--- i/overlay/usr/local/lib/eo1/player-layers.py
++++ w/overlay/usr/local/lib/eo1/player-layers.py
+@@ -32,6 +32,7 @@ PANEL_W, PANEL_H = 1920, 1080          # raw panel (landscape)
+ CONF = "/etc/eo1/eo1.conf"
+ LAST = "/media/eo1usb/state/last.jpg"
+ STATUS = "/run/eo1-player.json"
++SERVER_RECHECK_S = 30.0  # source=auto on the frame's copy: how often to look for the server again
+ CACHE_DIR = "/tmp/eo1-player"
+ LAYERS = "/usr/local/bin/eo1-layers"
+ GALLERY_ROOT = "/media/eo1gallery"              # copies made by gallery-sync.py; "active" names the one to play
+@@ -781,6 +782,7 @@ class Player:
+             log("no last picture:", e)
+             self.panel.show(self.black, 0)
+         fails = 0
++        recheck_at = 0.0                           # playing the frame's own copy: when to look for the server again
+         gallery = Gallery()
+         source = conf().get("source", "auto")
+         if not conf().get("server"):               # no server: the EO1's own gallery and uploads only
+@@ -824,13 +826,24 @@ class Player:
+             except OSError:
+                 pass
+             try:
+-                if source == "github" or (source == "auto" and fails >= 3 and gallery.load()):
++                st = None
++                on_copy = source == "github" or (source == "auto" and fails >= 3 and gallery.load())
++                if on_copy and source == "auto" and time.monotonic() >= recheck_at:
++                    # on the copy only because the server did not answer: is it back? (fails stays at 3 while
++                    # the copy plays, so this must not depend on the failure count)
++                    recheck_at = time.monotonic() + SERVER_RECHECK_S
++                    try:
++                        st = json.loads(self.get(self.base + "/api/frame/state?scr=1080x1920", timeout=3))
++                    except Exception:  # noqa: BLE001 - still not there: the copy keeps playing
++                        pass
++                    else:
++                        log("server reachable again: streaming from it")
++                        fails, on_copy = 0, False
++                if on_copy:
+                     st = gallery.state()             # the frame's own slideshow (no server in use)
+                     if st is None:
+                         raise RuntimeError("no gallery on the frame yet")
+-                    if source == "auto" and fails >= 3 and fails % 6 == 0:
+-                        raise RuntimeError("checking whether the server is back")
+-                else:
++                elif st is None:
+                     st = json.loads(self.get(self.base + "/api/frame/state?scr=1080x1920", timeout=8))
+                     fails = 0
+                 self.apply(st)
+@@ -843,6 +856,7 @@ class Player:
+                 fails += 1
+                 if fails == 3 and source == "auto" and gallery.load():
+                     log("server not reachable: playing the copy on the frame (%s)" % gallery.origin())
++                    recheck_at = time.monotonic() + SERVER_RECHECK_S
+                 delay = 1.0 if uptime() < 90 or (fails >= 3 and gallery.items) else min(30.0, 2.0 * fails)
+                 if fails in (1, 5) or fails % 30 == 0:
+                     log("server not reachable:", e)

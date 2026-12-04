@@ -156,7 +156,13 @@ See [`zimaos.md`](zimaos.md) for the compose file and what was checked on the de
 
 ## Switching the frame over
 
-1. Run the server, add `server=` to the frame and reboot it. The GitHub gallery stays as the frame's fallback.
+**eo1bian bug (v1.1.2):** with `source=auto`, once the frame falls back to a local copy (which happens at
+every boot, because the player starts before Wi-Fi is up) it never returns to the server. Until the fix in
+[`upstream/`](upstream/) is in eo1bian, the frame runs with **`source=server`**: no local fallback; during an
+outage it keeps the current picture and carries on when the server answers again. The offline copy
+(ADR 0001) only becomes useful once the fix is released and the frame is set back to `source=auto`.
+
+1. Run the server, add `server=` to the frame, set `source=server` and reboot it.
 2. Watch it play for a few days.
 3. Then clear the repo on the frame's control page, delete the deploy key, and remove `eo1-github/` from the
    frame. `gallery-sync.py` then fetches the server's offline copy instead. Archive `chairman2s/eo1-gallery`
