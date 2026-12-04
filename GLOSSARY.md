@@ -1,0 +1,75 @@
+# eo1bian-server
+
+A server on the home NAS that plays portrait pictures and videos on an Electric Objects EO1 frame over the LAN,
+deciding what is on screen and for how long.
+
+## Language
+
+**Frame**:
+The EO1 picture frame running eo1bian, which shows whatever the server says is current.
+_Avoid_: Display, screen, client, device
+
+**Library**:
+The one folder of albums the server reads, curated for the frame; not the family photo archive that
+PhotoPrism uses.
+_Avoid_: Gallery, photos, collection
+
+**Album**:
+A folder of source files in the library; the unit you switch on or off for play. Loose files at the top
+of the library form an album called **Unsorted**. New albums start switched on.
+_Avoid_: Collection, gallery, folder (when meaning the play unit)
+
+**Source file**:
+An original picture, video or animation (GIF, animated webp) as you put it in an album; never changed by the
+server.
+_Avoid_: Original, upload, asset
+
+**Rendition**:
+What the frame is actually sent for a source file: a **picture rendition** (a still) or a **video rendition**
+(a moving clip with its poster). Animations get video renditions; one-frame animations or videos get picture
+renditions.
+_Avoid_: Output, converted file, transcode, media
+
+**Poster**:
+The still first frame of a video rendition, shown while it fades in or if it will not play.
+_Avoid_: Thumbnail, preview
+
+**Item**:
+One entry in what the frame plays, pointing at one rendition.
+_Avoid_: Slide, track, media item
+
+**Portrait**:
+Taller than wide after the picture's or video's own rotation metadata is applied. Square is not portrait.
+_Avoid_: Vertical, upright
+
+**Rejected file**:
+A source file that never plays, kept on a list with its reason: not portrait, too long (a video over a minute,
+or too big for the frame), or unreadable.
+_Avoid_: Error, skipped file, invalid file
+
+**Ready**:
+Said of a source file once its rendition exists; only ready files play.
+_Avoid_: Processed, done
+
+**Cycle**:
+One pass in which every ready file in the switched-on albums plays once, in a fresh shuffled order. Files that
+become ready, or albums switched on, join the cycle already under way.
+_Avoid_: Round, loop, playlist (for the pass itself)
+
+**Display time**:
+How long one item stays on screen before the next; the same for pictures and videos (a video loops for it).
+Set on the server, not on the frame.
+_Avoid_: Interval, duration, seconds per picture
+
+**Next / Previous**:
+Next moves on in the cycle; Previous goes back to what was actually on screen before. Both restart the display
+time.
+_Avoid_: Skip, back
+
+**Title**:
+The name shown on the frame for a source file, taken from its filename with underscores as spaces.
+_Avoid_: Caption, label, name
+
+**Offline copy**:
+The pictures the frame keeps in its own storage to play when it cannot reach the server.
+_Avoid_: Fallback gallery, cache, local gallery
