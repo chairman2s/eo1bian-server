@@ -1,0 +1,80 @@
+"""The shared vocabulary of the server (see GLOSSARY.md). Plain data, no behaviour beyond small derived values."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from enum import StrEnum
+
+# Bump when a rendition recipe changes (picture or video): every source file then gets a new key, so its
+# rendition is rebuilt and the frame downloads it again under a new name.
+RECIPE_VERSION = 1
+
+UNSORTED = "Unsorted"
+
+
+class Kind(StrEnum):
+    """What a source file becomes: a picture rendition (a still) or a video rendition (a moving clip)."""
+
+    PICTURE = "picture"
+    VIDEO = "video"
+
+
+class RejectReason(StrEnum):
+    NOT_PORTRAIT = "not portrait"
+    TOO_LONG = "too long"
+    UNREADABLE = "unreadable"
+
+
+@dataclass(frozen=True, slots=True)
+class Rejection:
+    reason: RejectReason
+    detail: str  # for people: "landscape 4032×3024", "2 min 14 s, the limit is 60 s", "41 MB, the limit is 35 MB"
+
+
+@dataclass(frozen=True, slots=True)
+class MediaInfo:
+    """A probed source file. Width and height are as displayed: after EXIF orientation or video rotation."""
+
+    kind: Kind  # the rendition it gets: animations and videos -> VIDEO, one-frame anything -> PICTURE
+    width: int
+    height: int
+    duration: float | None = None  # seconds, videos and animations only
+    fps: float | None = None  # videos and animations only
+    rotation: int = 0  # degrees the stored pixels must be turned clockwise to display upright (0/90/180/270)
+
+    @property
+    def portrait(self) -> bool:
+        return self.height > self.width
+
+
+@dataclass(frozen=True, slots=True)
+class SourceFile:
+    """A file in the library. `rel` is its path relative to the library root, with forward slashes."""
+
+    rel: str
+    album: str
+    size: int
+    mtime_ns: int
+
+    @property
+    def key(self) -> str:
+        """Identifies this version of the source file and its rendition: a changed file gets a new key."""
+        h = hashlib.sha256(f"{RECIPE_VERSION}\0{self.rel}\0{self.size}\0{self.mtime_ns}".encode())
+        return h.hexdigest()[:20]
+
+    @property
+    def title(self) -> str:
+        name = self.rel.rsplit("/", 1)[-1]
+        stem = name.rsplit(".", 1)[0] if "." in name else name
+        return stem.replace("_", " ").strip()
+
+
+@dataclass(frozen=True, slots=True)
+class Rendition:
+    """What the frame is sent for a source file. Paths are relative to the cache directory, e.g. "img/<key>.jpg"."""
+
+    kind: Kind
+    file: str
+    size: int  # bytes of `file`
+    poster: str | None = None  # video renditions only: "img/<key>.poster.jpg"

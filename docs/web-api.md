@@ -1,0 +1,66 @@
+# The web UI's API
+
+The frame's own endpoints are in [`frame-contract.md`](frame-contract.md). These are the ones the server's web UI
+(`GET /`, a single page) uses. All JSON. No login: LAN only (see `design.md`).
+
+## `GET /api/ui/status`
+
+Everything the page shows, in one call. The page polls it every 5 s.
+
+```json
+{
+  "now": {
+    "id": "3f1c…", "title": "Snow at night", "album": "Christmas", "kind": "video",
+    "preview": "/media/img/3f1c….poster.jpg",
+    "started_at": 1764866400.0, "remaining_s": 512.3
+  },
+  "next": {"id": "9a0b…", "title": "Tree", "album": "Christmas", "kind": "picture",
+           "preview": "/media/img/9a0b….jpg"},
+  "albums": [
+    {"name": "Christmas", "enabled": true, "ready": 40, "waiting": 2, "rejected": 3},
+    {"name": "Unsorted", "enabled": false, "ready": 1, "waiting": 0, "rejected": 0}
+  ],
+  "rejected": [
+    {"path": "Christmas/IMG_0001.jpg", "album": "Christmas", "reason": "not portrait",
+     "detail": "landscape 4032×3024"}
+  ],
+  "work": {
+    "current": {"path": "Christmas/clip.mov", "started_at": 1764866700.0},
+    "waiting": 2
+  },
+  "settings": {"display_seconds": 900, "transition_seconds": 3.0},
+  "offline": {"items": 120, "bytes": 98304000, "budget_bytes": 157286400},
+  "scan": {"last_at": 1764866000.0, "running": false},
+  "version": "0.1.0"
+}
+```
+
+- `now` and `next` are `null` when nothing is ready to play.
+- `preview` is the picture rendition, or the poster for a video: a URL the page can put in an `<img>`.
+- `work.current` is `null` when no rendition is being made.
+- `albums` is sorted by name; `rejected` by path.
+- `reason` is one of `not portrait`, `too long`, `unreadable`.
+
+## `POST /api/ui/albums/{name}`
+
+Body `{"enabled": true}`. Switches an album on or off. Returns the new `status` (as above). 404 for an unknown
+album. `{name}` is URL-encoded (album names have spaces).
+
+## `PUT /api/ui/settings`
+
+Body: any of `{"display_seconds": 900, "transition_seconds": 3.0}`. `display_seconds` 10–86400,
+`transition_seconds` 0–10. Returns the new `status`. 422 on values out of range.
+
+## `POST /api/ui/rescan`
+
+Starts a scan of the library now (returns at once). Returns `{"started": true}`, or `{"started": false}` when
+one is already running.
+
+## `POST /api/now/next`, `POST /api/now/prev`
+
+The same endpoints the frame's control page uses. Return the new `status`.
+
+## Renditions
+
+`GET /media/img/<key>.jpg`, `GET /media/img/<key>.poster.jpg`, `GET /media/vid/<key>.mp4`. Immutable (a
+changed source gets a new key): served with `Cache-Control: public, max-age=31536000, immutable`.
