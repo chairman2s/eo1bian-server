@@ -284,6 +284,20 @@ CanI.RootMy.TV [34] is the authority for each firmware. Summary from the tools' 
    block/release, `setScreenSaverMode manual`) [24]. On webOS ≤23, use a QML wrapper. Fork Aerial rather than
    writing from scratch, and do not update the TV's firmware while doing it.
 
+## This TV
+
+- **Model:** LG OLED65B16LA, a 65" B1 OLED from 2021 (the European model). It has a 4K panel and runs
+  **webOS 6.0** (Chromium 79). LG's upgrade program only covers models from 2022 on, so it stays on 6.x.
+- **What follows from that:**
+  - The OLED screen-saving rules apply: static-area dimming, Pixel Refresher, and the 30-minute
+    `photo-gallery` delay.
+  - webosbrew `custom-screensaver` supports webOS 6, and Aerial has reports of working on it. A rooted TV can
+    have a real replacement screensaver.
+  - Of the rooting tools, only ManifestBro (5.3–11.2) and possibly faultmanager on older firmware are left.
+    Look up the exact firmware on CanI.RootMy.TV before deciding, and turn off automatic updates first.
+  - The web runtime is Chromium 79, so the TV app must avoid newer JS/CSS (e.g. no `:has()`, no top-level
+    await) or be built down to that target.
+
 ## Open questions (check on the actual TV)
 
 - **webOS and firmware version:**
