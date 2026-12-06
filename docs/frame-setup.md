@@ -35,9 +35,7 @@ State as of 2026-12-04.
   timer still runs every minute, but it now asks the server instead of GitHub.
 - **Removed:** `/media/eo1gallery/eo1-github` (473 MB; the partition was 100% full). The Remote's
   `control.json` route went with it; it was not in use.
-- **Still to do by hand:**
-  - Delete the frame's deploy key from the GitHub repo (`gh repo deploy-key delete 172099268 -R chairman2s/eo1-gallery`).
-  - Archive the repo (`gh repo archive chairman2s/eo1-gallery`) rather than delete it.
+- **GitHub:** the frame's deploy key was deleted and `chairman2s/eo1-gallery` archived (private, read-only).
 - **History:** the GitHub gallery was the private repo `chairman2s/eo1-gallery` (local clone `~/eo1-gallery`,
   made from eo1bian's `gallery-template`). GitHub Actions built frame-ready files onto the `eo1` branch, and
   the frame fetched them with a read-only deploy key. At 247 MB (52 items) the build no longer fit the frame's
