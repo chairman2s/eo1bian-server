@@ -295,6 +295,8 @@ CanI.RootMy.TV [34] is the authority for each firmware. Summary from the tools' 
     have a real replacement screensaver.
   - Of the rooting tools, only ManifestBro (5.3–11.2) and possibly faultmanager on older firmware are left.
     Look up the exact firmware on CanI.RootMy.TV before deciding, and turn off automatic updates first.
+  - **The owner expects it can't be rooted, so plan for no root:** a sideloaded Developer Mode app that
+    blocks the screensaver while it runs and is started by Home Assistant or the server.
   - The web runtime is Chromium 79, so the TV app must avoid newer JS/CSS (e.g. no `:has()`, no top-level
     await) or be built down to that target.
 
