@@ -41,6 +41,24 @@ State as of 2026-12-04.
   the frame fetched them with a read-only deploy key. At 247 MB (52 items) the build no longer fit the frame's
   488 MB storage, which was the main reason for the server project.
 
+## Our patch: control page and fallback fix (2026-12-06)
+
+- **What it is:** `frame/build.py` builds `patches/50-local.tar.gz`, and `--install` writes it to the boot
+  partition and applies it without a reboot.
+- **What it holds:**
+  - `frame/src/control.html`, coloured from the current Omarchy theme. It keeps now showing, prev/screen/next,
+    brightness, sleep, titles, connect a computer and software updates, and links to the server's web UI.
+  - eo1bian's `player-layers.py` with `docs/upstream/0001` applied.
+- **Why it lasts:** at boot eo1bian unpacks every `patches/*.tar.gz` in name order (`/run/eo1-initramfs.txt`
+  logs "patch applied"). Its updates replace only `10-eo1.tar.gz`.
+- **After an eo1bian update:** run `frame/build.py --install` again. It takes `player-layers.py` from the new
+  `10-eo1.tar.gz` and stops if the fix no longer applies, or leaves it out if eo1bian already has it. After a
+  theme change, run it again for the new colours.
+- **Undo:** `sudo eo1-stick-write sh -c 'rm /media/eo1usb/patches/50-local.tar.gz'`, then reboot.
+- With the fix in place the frame runs `source=auto` again. The first reboot after installing went straight to
+  the server, and the patch was applied.
+- `frame/upstream/` holds eo1bian v1.1.2's `control.html` and `player-layers.py`, for comparison.
+
 ## Pointing the frame at the server (when it exists)
 
 1. Add `server=http://192.168.1.13:8090/frame` to `/media/eo1usb/eo1.txt`.

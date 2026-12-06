@@ -1,0 +1,323 @@
+<!doctype html>
+<!-- eo1bian-server's control page for the EO1 (replaces eo1bian's /usr/share/eo1/control.html through
+     patches/50-local.tar.gz). Built by frame/build.py: the double-at placeholders come from the Omarchy theme. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="@@darker_background@@">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="EO1">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.png">
+<title>EO1</title>
+<style>
+  :root {
+    --bg: @@darker_background@@; --card: @@background@@; --raised: @@lighter_background@@; --line: @@selection@@;
+    --text: @@foreground@@; --dim: @@muted@@; --accent: @@accent@@; --accent-ink: @@darker_background@@;
+    --danger: @@red@@; --ok: @@cyan@@;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+         padding: max(16px, env(safe-area-inset-top)) 14px max(24px, env(safe-area-inset-bottom)); }
+  main { max-width: 520px; margin: 0 auto; display: grid; gap: 12px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 700; }
+  h1 b { color: var(--accent); }
+  .muted { color: var(--dim); font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); padding: 14px; display: grid; gap: 12px; }
+  .card > .head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .card > .head > span:first-child { color: var(--accent); font-weight: 700; }
+  .card > .head > span:first-child::before { content: "▍"; }
+  .now { display: grid; grid-template-columns: 96px 1fr; gap: 14px; align-items: center; }
+  .now img { width: 96px; aspect-ratio: 9/16; object-fit: cover; background: #000; border: 1px solid var(--line); cursor: zoom-in; }
+  .now .title { font-weight: 700; font-size: 16px; word-break: break-word; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  button, a.btn { appearance: none; border: 1px solid var(--line); background: var(--raised); color: var(--text); border-radius: 0;
+                  padding: 12px 10px; font: inherit; font-weight: 600; min-height: 48px; cursor: pointer; text-align: center;
+                  text-decoration: none; display: block; }
+  button:hover, a.btn:hover { border-color: var(--accent); }
+  button:active, a.btn:active { transform: scale(.98); }
+  button.primary, a.btn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.on { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  button.update { background: var(--ok); color: var(--accent-ink); border-color: var(--ok); }
+  button:disabled { opacity: .5; }
+  .card.has-update { border-color: var(--ok); }
+  input[type=range] { width: 100%; accent-color: var(--accent); height: 30px; }
+  .switch { display: flex; gap: 8px; }
+  .switch button { flex: 1; min-height: 42px; padding: 8px; font-weight: 500; }
+  .range { display: grid; grid-template-columns: 74px 1fr 52px; align-items: center; gap: 8px; font-size: 13px; }
+  .range span:last-child { text-align: right; color: var(--dim); }
+  .times { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .times input[type=time] { background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 0; padding: 8px; font: inherit; color-scheme: @@mode@@; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .tile { background: var(--raised); padding: 8px 4px; text-align: center; border: 1px solid var(--line); }
+  .tile b { display: block; font-size: 15px; }
+  .tile span { font-size: 11px; color: var(--dim); text-transform: uppercase; }
+  .status { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; margin: 0; }
+  .status dt { color: var(--dim); }
+  .status dd { margin: 0; }
+  code { color: var(--text); white-space: nowrap; }
+  #big { position: fixed; inset: 0; background: #000; display: none; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
+  #big.open { display: flex; }
+  #big img { max-width: 100vw; max-height: 100vh; object-fit: contain; }
+  #big span { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 16px; color: #fff; opacity: .7; font-size: 13px; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--raised); color: var(--text);
+           border: 1px solid var(--accent); padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .2s;
+           pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1><b>~</b> eo1</h1><span class="muted" id="clock"></span></header>
+
+  <section class="card has-update" id="updtop" style="display:none">
+    <div class="head"><span>New eo1bian version</span><span class="muted" id="updtopver"></span></div>
+    <div class="muted">Settings stay. If the new version does not start, the EO1 goes back to this one by itself.</div>
+    <button class="update" onclick="checkUpdate()" id="updtopbtn">Install</button>
+  </section>
+
+  <section class="card now">
+    <img id="shot" alt="" onclick="openBig()">
+    <div>
+      <div class="muted">now showing</div>
+      <div class="title" id="title">…</div>
+      <div class="muted" id="source"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <button onclick="cmd('prev')">◀ Prev</button>
+      <button id="screenbtn" onclick="toggleScreen()">Screen</button>
+      <button onclick="cmd('next')">Next ▶</button>
+    </div>
+    <a class="btn" href="@@server_ui@@" target="_blank" rel="noopener">Albums, display time, rescan ↗</a>
+    <div class="muted">Those are set on eo1bian-server, which picks what the EO1 plays.</div>
+  </section>
+
+  <section class="card">
+    <div class="head"><span>Brightness</span><span class="muted" id="brv"></span></div>
+    <input type="range" id="br" min="1" max="255" oninput="$('brv').textContent = brLabel(this.value)" onchange="cmd('setBrightness', {value: this.value})">
+    <div class="switch">
+      <button id="auto-off" onclick="cmd('autoBrightness', {value: 'off'})">Manual</button>
+      <button id="auto-on" onclick="cmd('autoBrightness', {value: 'on'})">Automatic</button>
+    </div>
+    <div id="autorange" style="display:none;gap:6px">
+      <label class="range"><span>Minimum</span><input type="range" id="amin" min="0" max="100" oninput="$('amin_v').textContent = this.value + ' %'" onchange="autoRange()"><span id="amin_v"></span></label>
+      <label class="range"><span>Maximum</span><input type="range" id="amax" min="1" max="100" oninput="$('amax_v').textContent = this.value + ' %'" onchange="autoRange()"><span id="amax_v"></span></label>
+      <label class="range"><span>Adjust</span><input type="range" id="aoff" min="-50" max="50" oninput="$('aoff_v').textContent = (this.value > 0 ? '+' : '') + this.value + ' %'" onchange="autoRange()"><span id="aoff_v"></span></label>
+    </div>
+    <div class="muted" id="brnote"></div>
+  </section>
+
+  <section class="card">
+    <div class="head"><span>Sleep</span><span class="muted">the screen sleeps, the art waits</span></div>
+    <div class="switch">
+      <button id="sch-off" onclick="cmd('schedule', {enabled: 'off'})">Off</button>
+      <button id="sch-on" onclick="saveSchedule(true)">On</button>
+    </div>
+    <div class="times">off from <input type="time" id="off1" value="23:00" onchange="saveSchedule()"> to <input type="time" id="on1" value="07:00" onchange="saveSchedule()"></div>
+    <div class="times" id="win2" style="display:none">and from <input type="time" id="off2" onchange="saveSchedule()"> to <input type="time" id="on2" onchange="saveSchedule()"> <button style="min-height:36px;padding:6px 10px" onclick="$('off2').value = $('on2').value = ''; saveSchedule()">✕</button></div>
+    <button id="addwin" style="min-height:40px;padding:8px 12px;font-weight:500" onclick="$('win2').style.display = ''; this.style.display = 'none'">＋ second time</button>
+  </section>
+
+  <section class="card">
+    <div class="head"><span>Titles</span><span class="muted">the file name at the bottom, like a museum label</span></div>
+    <div class="switch">
+      <button id="titles-off" onclick="cmd('titles', {value: 'off'})">Off</button>
+      <button id="titles-on" onclick="cmd('titles', {value: 'on'})">On</button>
+    </div>
+    <div class="switch" id="fontrow">
+      <button id="font-sans" onclick="cmd('titles', {font: 'sans'})">Modern</button>
+      <button id="font-eo" onclick="cmd('titles', {font: 'eo'})">EO style</button>
+      <button id="font-serif" onclick="cmd('titles', {font: 'serif'})">Classic</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="head"><span>Connect a computer</span><span class="muted">SSH</span></div>
+    <div id="pairidle"><button style="width:100%" onclick="pairStart()">Connect a computer</button></div>
+    <div id="pairbox" style="display:none;gap:10px">
+      <div style="text-align:center;font-size:38px;font-weight:700;letter-spacing:.3em;color:var(--accent)" id="paircode"></div>
+      <div class="muted" style="text-align:center" id="pairexp"></div>
+      <div>On the computer, open <b id="pairurl"></b> in a browser and type the code, or run one line:</div>
+      <div class="muted">Windows (PowerShell)<br><code id="pairwin"></code></div>
+      <div class="muted">Mac / Linux<br><code id="pairmac"></code></div>
+    </div>
+    <div id="pairkeys" class="muted"></div>
+  </section>
+
+  <section class="card" id="updcard">
+    <div class="head"><span>Software</span><span class="muted" id="ver"></span></div>
+    <button id="updbtn" onclick="checkUpdate()">Check for updates</button>
+    <div class="muted" id="updnote"></div>
+  </section>
+
+  <section class="card">
+    <div class="tiles" id="tiles"></div>
+    <dl class="status" id="status"></dl>
+  </section>
+</main>
+<div id="big" onclick="closeBig()"><img id="bigimg" alt=""><span>tap to close</span></div>
+<div id="toast"></div>
+
+<script>
+// Talks to eo1bian's own agent (same origin, port 2324) with the commands its control page uses.
+const T = new URLSearchParams(location.hash.slice(1)).get('token') || localStorage.getItem('eo1token') || 'eo1';
+localStorage.setItem('eo1token', T);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+let st = {}, nightCap = 255;
+
+function toast(msg, ms = 2200) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms); }
+function pct(v) { return Math.round(v / 255 * 100) + ' %'; }
+function brLabel(v) { return +v > nightCap ? pct(nightCap) + ' · night limit' : pct(v); }
+async function call(c, params = {}) {
+  let r;
+  try { r = await fetch('/?' + new URLSearchParams({cmd: c, token: T, ...params})); }
+  catch (e) { throw new Error('No contact with the EO1. Is your phone on the same Wi-Fi?'); }
+  const j = await r.json().catch(() => ({statustext: r.statusText}));
+  if (!r.ok) throw new Error(j.statustext || r.status);
+  return j;
+}
+async function cmd(c, p) { try { toast((await call(c, p)).statustext); setTimeout(refresh, 900); } catch (e) { toast(e.message); } }
+function toggleScreen() { cmd(st.screenOn ? 'screenOff' : 'screenOn'); }
+function autoRange() { cmd('autoBrightness', {min: $('amin').value, max: $('amax').value, offset: $('aoff').value}); }
+function saveSchedule(enable) {
+  const p = {off: $('off1').value, on: $('on1').value, off2: $('off2').value, on2: $('on2').value};
+  if (enable) p.enabled = 'on';
+  cmd('schedule', p);
+}
+
+// a time field or slider in use: the status must not overwrite it
+let editing = false, sliding = null;
+document.addEventListener('focusin', e => { if (e.target.matches('input, select')) editing = true; });
+document.addEventListener('focusout', () => { editing = false; });
+document.addEventListener('pointerdown', e => { if (e.target.matches('input[type=range]')) sliding = e.target; }, true);
+for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => setTimeout(() => { sliding = null; }, 500), true);
+
+let pairTimer = null;
+async function pairStart() {
+  try {
+    const j = await call('pairStart');
+    $('paircode').textContent = j.code;
+    $('pairurl').textContent = j.pcUrl.replace('http://', '');
+    $('pairwin').textContent = j.commands.windows;
+    $('pairmac').textContent = j.commands.mac;
+    $('pairbox').style.display = 'grid'; $('pairidle').style.display = 'none';
+    clearInterval(pairTimer);
+    pairTimer = setInterval(() => {
+      const left = Math.round(j.expires - Date.now() / 1000);
+      if (left <= 0) { clearInterval(pairTimer); $('pairbox').style.display = 'none'; $('pairidle').style.display = ''; loadKeys(); return; }
+      $('pairexp').textContent = 'valid for ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ', once';
+    }, 1000);
+  } catch (e) { toast(e.message); }
+}
+async function loadKeys() {
+  try {
+    const j = await call('sshKeys'), ks = j.keys || [];
+    $('pairkeys').innerHTML = ks.length
+      ? 'Connected: ' + ks.map((k, i) => `${esc(k.name)} <button style="display:inline-block;min-height:30px;padding:2px 10px;font-weight:500" onclick="pairRemove(${i})">Remove</button>`).join(' · ') + (j.sshOn ? '' : ' (SSH is off)')
+      : 'No computer connected; SSH is off.';
+  } catch (e) {}
+}
+async function pairRemove(i) { if (!confirm('Remove this computer?')) return; await cmd('sshRemove', {index: i}); setTimeout(loadKeys, 800); }
+
+async function checkUpdate(quiet) {
+  const b = $('updbtn');
+  if (b.dataset.apply && !quiet) {
+    if (!confirm('Install ' + b.dataset.apply + '? The EO1 restarts, and goes back to this version by itself if the new one does not work.')) return;
+    b.disabled = $('updtopbtn').disabled = true; toast('Downloading…');
+    try { const j = await call('update', {value: 'apply'}); toast(j.statustext); $('updnote').textContent = j.statustext; }
+    catch (e) { toast(e.message); b.disabled = $('updtopbtn').disabled = false; }
+    return;
+  }
+  b.disabled = true;
+  try {
+    const j = await call('update', {value: 'check'});
+    if (!quiet || j.available) $('updnote').textContent = j.statustext;
+    if (j.available) {
+      b.dataset.apply = j.latest; b.textContent = 'Install ' + j.latest; b.classList.add('update');
+      $('updcard').classList.add('has-update');
+      $('updtopver').textContent = j.current + ' → ' + j.latest;
+      $('updtopbtn').textContent = 'Install ' + j.latest;
+      $('updtop').style.display = '';
+    }
+  } catch (e) { if (!quiet) $('updnote').textContent = e.message; }
+  b.disabled = false;
+}
+
+function render() {
+  const s = st.showing || {};
+  $('title').textContent = s.title || (s.showing === 'blank' ? 'Black screen' : '–');
+  $('source').textContent = {server: 'from eo1bian-server', auto: 'from eo1bian-server (its offline copy when it is away)',
+    github: 'from the GitHub gallery'}[st.source] || '';
+  $('screenbtn').textContent = st.screenOn ? 'Screen off' : 'Screen on';
+  $('screenbtn').classList.toggle('primary', !st.screenOn);
+  nightCap = st.nightCap || 255;
+  if (document.activeElement !== $('br') && sliding !== $('br')) $('br').value = st.wanted || st.brightness || 128;
+  $('brv').textContent = brLabel($('br').value);
+  $('auto-on').classList.toggle('on', !!st.auto); $('auto-off').classList.toggle('on', !st.auto);
+  $('autorange').style.display = st.auto ? 'grid' : 'none';
+  if (!editing && !sliding) {
+    $('amin').value = st.autoMin ?? 2; $('amax').value = st.autoMax ?? 100; $('aoff').value = st.autoOffset ?? 0;
+    for (const k of ['amin', 'amax', 'aoff']) $(k).dispatchEvent(new Event('input'));
+    const sch = st.schedule || {}, w = sch.windows || [];
+    $('sch-on').classList.toggle('on', !!sch.enabled); $('sch-off').classList.toggle('on', !sch.enabled);
+    if (w[0]) { $('off1').value = w[0].off; $('on1').value = w[0].on; }
+    $('off2').value = w[1] ? w[1].off : ''; $('on2').value = w[1] ? w[1].on : '';
+    $('win2').style.display = w[1] ? '' : 'none'; $('addwin').style.display = w[1] ? 'none' : '';
+  }
+  $('brnote').textContent = (st.auto ? 'Follows the room light (' + (st.lux ?? '–') + ' lux). ' : '') +
+    (nightCap < 255 ? 'Evening and night: never above ' + pct(nightCap) + ' (night limit in eo1.txt).' : '');
+  $('titles-on').classList.toggle('on', !!st.titles); $('titles-off').classList.toggle('on', !st.titles);
+  $('fontrow').style.opacity = st.titles ? 1 : .45;
+  for (const f of ['sans', 'eo', 'serif']) $('font-' + f).classList.toggle('on', (st.titleFont || 'sans') === f);
+  $('ver').textContent = st.version || '';
+  const up = st.uptime || 0;
+  $('tiles').innerHTML = [
+    [up >= 86400 ? Math.floor(up / 86400) + 'd ' + Math.floor(up % 86400 / 3600) + 'h' : Math.floor(up / 3600) + 'h ' + Math.floor(up % 3600 / 60) + 'm', 'up'],
+    [st.screenOn ? pct(st.brightness || 0) : 'off', 'light'],
+    [st.lux != null ? Math.round(st.lux) + ' lx' : '–', 'room'],
+    [st.temp != null ? Math.round(st.temp) + ' °C' : '–', 'temp'],
+  ].map(([v, k]) => `<div class="tile"><b>${v}</b><span>${k}</span></div>`).join('');
+  const w = st.wifi || {};
+  $('status').innerHTML = [
+    ['wi-fi', w.connected ? esc(w.ssid || '') + (w.signal != null ? ' · ' + w.signal + ' %' : '') + (w.ip ? ' · ' + esc(w.ip) : '') : 'not connected'],
+    ['offline', (st.galleryItems || 0) + ' pictures kept on the EO1'],
+    ['clock', new Date(st.time || Date.now()).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) + (st.ntp ? '' : ' (not synced)')],
+    ['storage', st.storage ? st.storage.freeMB + ' MB free of ' + st.storage.totalMB + ' MB' : ''],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+}
+async function refresh() {
+  try { st = await call('status'); render(); }
+  catch (e) { $('title').textContent = /token/i.test(e.message) ? 'This link has no access code. Hold the button on the EO1 for 4 seconds and scan the QR code it shows.' : 'Cannot reach the EO1'; }
+  $('shot').src = '/?' + new URLSearchParams({cmd: 'screenshot', w: 270, q: 70, token: T, t: Date.now()});
+}
+
+let bigTimer = null;
+function bigUrl() {
+  const w = Math.min(1080, Math.round(Math.min(screen.width, innerWidth) * (devicePixelRatio || 1)));
+  return '/?' + new URLSearchParams({cmd: 'screenshot', w, q: 85, token: T, t: Date.now()});
+}
+function openBig() {
+  $('bigimg').src = bigUrl(); $('big').classList.add('open');
+  bigTimer = setInterval(() => { const i = new Image(); i.onload = () => { $('bigimg').src = i.src; }; i.src = bigUrl(); }, 4000);
+}
+function closeBig() { $('big').classList.remove('open'); clearInterval(bigTimer); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBig(); });
+function tick() { $('clock').textContent = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); }
+
+// the phone knows the time even without internet: the frame takes it if it has none
+call('setTime', {value: Date.now(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || ''}).catch(() => {});
+refresh(); tick(); loadKeys();
+setTimeout(() => checkUpdate(true), 3000);
+setInterval(tick, 10000);
+setInterval(() => { if (!document.hidden) refresh(); }, 6000);
+</script>
+</body>
+</html>

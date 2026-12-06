@@ -202,7 +202,7 @@ Steps are in [`frame-setup.md`](frame-setup.md).
 
 Built in this order; each is useful on its own.
 
-### 1. Frame control page patch
+### 1. Frame control page patch (done 2026-12-06)
 
 - Our own `control.html` ships as `patches/50-local.tar.gz` on the frame's boot partition. Every
   `patches/*.tar.gz` is unpacked over the RAM overlay at boot in name order, after eo1bian's `10-eo1`, so it
