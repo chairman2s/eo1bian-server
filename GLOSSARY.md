@@ -73,3 +73,9 @@ _Avoid_: Caption, label, name
 **Offline copy**:
 The pictures the frame keeps in its own storage to play when it cannot reach the server.
 _Avoid_: Fallback gallery, cache, local gallery
+
+
+**Notification**:
+A short message from Home Assistant shown on the frame over the current art for a while, then gone; the
+cycle does not move. An urgent one also wakes a sleeping screen.
+_Avoid_: Alert, message, toast

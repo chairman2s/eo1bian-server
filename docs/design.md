@@ -195,5 +195,42 @@ Steps are in [`frame-setup.md`](frame-setup.md).
   it joins the cycle or shows at fixed times, and the ~300 MB Chromium adds to the image. The frame's own
   `player=browser` mode is not an option: it replaces the native player for the whole frame, renders in
   software, and is meant for troubleshooting only.
-- **Home Assistant and Omarchy controls** (albums, next/prev, blank, show now) talking to this server instead
-  of, or as well as, the frame's own control page on port 2324.
+- **Omarchy desktop app** (Qt Quick, follows the theme): now playing, next/prev, albums, rescan.
+- **TV client** (LG webOS, sideloaded, no root): see `docs/research/webos-screensaver.md`.
+
+## Next (decided 2026-12-06)
+
+Built in this order; each is useful on its own.
+
+### 1. Frame control page patch
+
+- Our own `control.html` ships as `patches/50-local.tar.gz` on the frame's boot partition. Every
+  `patches/*.tar.gz` is unpacked over the RAM overlay at boot in name order, after eo1bian's `10-eo1`, so it
+  survives reboots and eo1bian updates (which replace only `10-eo1`). `agent.py` and the Wi-Fi setup page are
+  not touched.
+- **Kept:** now showing with previous/screen/next, brightness, the sleep schedule, software updates, connect a
+  computer.
+- **Removed:** GitHub gallery, Immich, albums, each-picture time, order, around-pictures, uploads, hidden,
+  install from stick, the live remote (ntfy) and Tailscale remote access. Home Assistant is the remote.
+- The page source and a build/install script live in this repo.
+
+### 2. Notifications
+
+- Home Assistant posts a **notification** to the server; the server draws it as a banner over the current art
+  (a dark bar on the bottom third: title, message, optional icon) and shows it as a temporary item.
+- Then the art comes back with the display time it had left; the cycle does not move.
+- 60 s by default, settable per notification; HA can clear it early.
+- Up to 5 wait in a queue.
+- While the screen sleeps, a notification waits, unless it is urgent: an urgent one wakes the screen
+  through the frame's agent and puts it back to sleep after.
+- Posting needs a shared key (an environment variable), so only HA can post.
+- Pictures in notifications (a doorbell snapshot) come later.
+- It reaches the frame within one poll (10 s).
+
+### 3. Home Assistant integration
+
+- A custom integration (HACS).
+- Entities:
+  - Screen switch, brightness and screenshot camera, from the frame's agent.
+  - Now playing sensor, next/prev buttons, album switches and display time, from the server.
+  - `notify` for notifications.
