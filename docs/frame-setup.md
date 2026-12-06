@@ -26,21 +26,22 @@ State as of 2026-12-04.
 - `journalctl -u eo1-player`
 - `journalctl -u eo1-gallery-sync`. It runs every minute from `eo1-gallery-sync.timer`.
 
-## Current gallery source: GitHub
+## Gallery source: the server (GitHub retired 2026-12-06)
 
-- **Repo:** private repo `chairman2s/eo1-gallery`, with a local clone at `~/eo1-gallery`. It was made from
-  eo1bian's `gallery-template`.
-- **Build:** GitHub Actions builds frame-ready files onto the `eo1` branch. The frame fetches that branch
-  with git over SSH, using a **read-only deploy key** that the frame generated: `state/github-deploy` and
-  `state/github_known_hosts`. Those host keys came from `api.github.com/meta`. No token is used.
-- **Albums:** `gallery.json` has `"albums": ["Christmas", "Own"]`. The build quality was changed to
-  `crf 24` in that repo's `build.py`.
-- **Size:** the Christmas build was 181 MB and took 359 MB on the frame. After 6 more videos and the "Own"
-  album were added, the build is **247.3 MB** (52 items). That is over the ~200 MB guideline: the frame needs
-  about twice that, and its storage is 488 MB in total, so this build is not expected to fit. This is the main
-  reason for the server project.
-- **Frame setting:** `state/gallery.conf` holds `github_repo=chairman2s/eo1-gallery`, `github_branch=eo1`
-  and `source=auto`.
+- **Frame setting:** `state/gallery.conf` holds `github_repo=` (empty), `github_branch=eo1` and
+  `source=server`. It was cleared through the agent API with `repo=%20`, because the API drops empty values.
+- **Offline copy:** `gallery-sync` now fetches `/api/frame/playlist` from the server into
+  `/media/eo1gallery/eo1-gallery` (`active` = `eo1-gallery`). The first sync brought 23 pictures (10 MB). The
+  timer still runs every minute, but it now asks the server instead of GitHub.
+- **Removed:** `/media/eo1gallery/eo1-github` (473 MB; the partition was 100% full). The Remote's
+  `control.json` route went with it; it was not in use.
+- **Still to do by hand:**
+  - Delete the frame's deploy key from the GitHub repo (`gh repo deploy-key delete 172099268 -R chairman2s/eo1-gallery`).
+  - Archive the repo (`gh repo archive chairman2s/eo1-gallery`) rather than delete it.
+- **History:** the GitHub gallery was the private repo `chairman2s/eo1-gallery` (local clone `~/eo1-gallery`,
+  made from eo1bian's `gallery-template`). GitHub Actions built frame-ready files onto the `eo1` branch, and
+  the frame fetched them with a read-only deploy key. At 247 MB (52 items) the build no longer fit the frame's
+  488 MB storage, which was the main reason for the server project.
 
 ## Pointing the frame at the server (when it exists)
 
