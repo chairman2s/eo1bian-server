@@ -4,7 +4,7 @@
 eo1bian unpacks every patches/*.tar.gz on its boot partition over the RAM overlay at each boot, in name order;
 its own files come as 10-eo1.tar.gz and its updates replace only that. Ours comes after it and holds:
 
-  usr/share/eo1/control.html            frame/src/control.html, coloured from the current Omarchy theme
+  usr/share/eo1/control.html            frame/src/control.html, in the style of the server's web UI
   usr/local/lib/eo1/player-layers.py    eo1bian's own file with docs/upstream/0001 applied (source=auto looks
                                         for the server again); left out when eo1bian already has the fix
 
@@ -24,30 +24,15 @@ import sys
 import tarfile
 import tempfile
 import time
-import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PATCH = ROOT / "docs/upstream/0001-player-layers-recheck-server.patch"
-THEME = Path.home() / ".local/state/omarchy/current/theme/colors.toml"
 DIST = HERE / "dist/50-local.tar.gz"
 ON_STICK = "/media/eo1usb/patches/50-local.tar.gz"
 UPSTREAM_TAR = "/media/eo1usb/patches/10-eo1.tar.gz"
 FIX_MARK = "SERVER_RECHECK_S"
-# used when no Omarchy theme is found (Omarchy's "starship" theme)
-DEFAULT_COLORS = {
-    "mode": "dark",
-    "accent": "#ff9f0a",
-    "selection": "#3a3a3c",
-    "muted": "#8e8e93",
-    "background": "#1c1c1e",
-    "darker_background": "#0e0e10",
-    "lighter_background": "#2c2c2e",
-    "foreground": "#f5f5f7",
-    "red": "#ff5f4a",
-    "cyan": "#a6dcef",
-}
 
 
 def ssh(frame: str, command: str, data: bytes | None = None) -> bytes:
@@ -62,19 +47,9 @@ def ssh(frame: str, command: str, data: bytes | None = None) -> bytes:
     return r.stdout
 
 
-def colors(theme: Path) -> dict[str, str]:
-    c = dict(DEFAULT_COLORS)
-    try:
-        c.update({k: str(v) for k, v in tomllib.loads(theme.read_text()).items()})
-    except FileNotFoundError:
-        print(f"no Omarchy theme at {theme}: using the default colours")
-    return c
-
-
-def control_page(theme: Path, server_ui: str) -> bytes:
+def control_page(server_ui: str) -> bytes:
     page = (HERE / "src/control.html").read_text()
-    for k, v in {**colors(theme), "server_ui": server_ui}.items():
-        page = page.replace(f"@@{k}@@", v)
+    page = page.replace("@@server_ui@@", server_ui)
     if "@@" in page:
         sys.exit("control.html: a placeholder has no value: " + page[page.index("@@") :][:40])
     return page.encode()
@@ -122,11 +97,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--frame", default="eo1@192.168.1.41", help="ssh login of the EO1")
     ap.add_argument("--server-ui", default="http://192.168.1.13:8090/", help="eo1bian-server's web UI")
-    ap.add_argument("--theme", type=Path, default=THEME, help="an Omarchy colors.toml")
     ap.add_argument("--install", action="store_true", help="write to the boot partition and apply now")
     a = ap.parse_args()
 
-    files = {"usr/share/eo1/control.html": (control_page(a.theme, a.server_ui), 0o644)}
+    files = {"usr/share/eo1/control.html": (control_page(a.server_ui), 0o644)}
     fixed = player(a.frame)
     if fixed is not None:
         files["usr/local/lib/eo1/player-layers.py"] = (fixed, 0o755)

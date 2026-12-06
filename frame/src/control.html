@@ -1,11 +1,12 @@
 <!doctype html>
 <!-- eo1bian-server's control page for the EO1 (replaces eo1bian's /usr/share/eo1/control.html through
-     patches/50-local.tar.gz). Built by frame/build.py: the double-at placeholders come from the Omarchy theme. -->
+     patches/50-local.tar.gz). Built by frame/build.py: @@server_ui@@ is filled in there. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="@@darker_background@@">
+<meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="EO1">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -13,66 +14,88 @@
 <link rel="apple-touch-icon" href="/icon.png">
 <title>EO1</title>
 <style>
+  /* the same look as eo1bian-server's web UI (src/eo1server/static/index.html) */
   :root {
-    --bg: @@darker_background@@; --card: @@background@@; --raised: @@lighter_background@@; --line: @@selection@@;
-    --text: @@foreground@@; --dim: @@muted@@; --accent: @@accent@@; --accent-ink: @@darker_background@@;
-    --danger: @@red@@; --ok: @@cyan@@;
+    --bg: #f4f2ee; --card: #fff; --text: #1d2125; --muted: #646b73; --line: #e4e1db;
+    --accent: #2f6f8f; --accent-text: #fff; --accent-soft: #e3eef3; --track: #d8d5cf;
+    --bad: #a3322b; --ok: #2f7a4f;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.04);
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121417; --card: #1b1f24; --text: #e7e9eb; --muted: #9aa3ad; --line: #2a3038;
+      --accent: #7db8d6; --accent-text: #0d1a21; --accent-soft: #1f3340; --track: #39414b;
+      --bad: #f19a92; --ok: #7fcf9d; --shadow: none;
+    }
   }
   * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.45 "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-         padding: max(16px, env(safe-area-inset-top)) 14px max(24px, env(safe-area-inset-bottom)); }
-  main { max-width: 520px; margin: 0 auto; display: grid; gap: 12px; }
-  header { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
-  h1 { font-size: 18px; margin: 0; font-weight: 700; }
-  h1 b { color: var(--accent); }
-  .muted { color: var(--dim); font-size: 13px; }
-  .card { background: var(--card); border: 1px solid var(--line); padding: 14px; display: grid; gap: 12px; }
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+         padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 32px max(12px, env(safe-area-inset-left)); }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  main { max-width: 560px; margin: 0 auto; display: grid; gap: 12px; }
+  header { display: flex; align-items: center; gap: 10px; padding: 4px 2px 2px; }
+  header img { width: 32px; height: 32px; }
+  h1 { font-size: 1.15rem; margin: 0; font-weight: 600; }
+  header .muted { font-size: .8rem; }
+  .pill { margin-left: auto; color: var(--muted); font-size: .8rem; text-decoration: none; border: 1px solid currentColor;
+          border-radius: 999px; padding: 2px 10px; }
+  .pill:hover { color: var(--text); }
+  .muted { color: var(--muted); font-size: .85rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+          padding: 16px; display: grid; gap: 12px; min-width: 0; }
   .card > .head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-  .card > .head > span:first-child { color: var(--accent); font-weight: 700; }
-  .card > .head > span:first-child::before { content: "▍"; }
-  .now { display: grid; grid-template-columns: 96px 1fr; gap: 14px; align-items: center; }
-  .now img { width: 96px; aspect-ratio: 9/16; object-fit: cover; background: #000; border: 1px solid var(--line); cursor: zoom-in; }
-  .now .title { font-weight: 700; font-size: 16px; word-break: break-word; }
-  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  button, a.btn { appearance: none; border: 1px solid var(--line); background: var(--raised); color: var(--text); border-radius: 0;
-                  padding: 12px 10px; font: inherit; font-weight: 600; min-height: 48px; cursor: pointer; text-align: center;
-                  text-decoration: none; display: block; }
+  .card > .head > span:first-child { font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
+  .card > .head > .muted { font-size: .8rem; text-align: right; }
+  .now { display: flex; gap: 16px; align-items: center; }
+  .now img { flex: none; width: clamp(96px, 30vw, 150px); aspect-ratio: 9/16; object-fit: cover; border-radius: 6px;
+             background: #0b0d10; border: 6px solid #0b0d10; box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgba(0,0,0,.15); cursor: zoom-in; }
+  .now .title { font-size: 1.2rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row button { flex: 1 1 auto; }
+  button, a.btn { appearance: none; border: 1px solid var(--line); background: var(--card); border-radius: 10px;
+                  padding: 9px 14px; min-height: 42px; cursor: pointer; font-weight: 500; text-align: center;
+                  text-decoration: none; display: block; color: var(--text); }
   button:hover, a.btn:hover { border-color: var(--accent); }
-  button:active, a.btn:active { transform: scale(.98); }
-  button.primary, a.btn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  button.on { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-  button.update { background: var(--ok); color: var(--accent-ink); border-color: var(--ok); }
-  button:disabled { opacity: .5; }
+  button.primary, a.btn { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button.update { background: var(--ok); border-color: var(--ok); color: var(--accent-text); }
+  button:disabled { opacity: .5; cursor: default; }
   .card.has-update { border-color: var(--ok); }
-  input[type=range] { width: 100%; accent-color: var(--accent); height: 30px; }
-  .switch { display: flex; gap: 8px; }
-  .switch button { flex: 1; min-height: 42px; padding: 8px; font-weight: 500; }
-  .range { display: grid; grid-template-columns: 74px 1fr 52px; align-items: center; gap: 8px; font-size: 13px; }
-  .range span:last-child { text-align: right; color: var(--dim); }
+  /* two or three choices: chips, as the server's presets */
+  .switch { display: flex; gap: 6px; flex-wrap: wrap; }
+  .switch button { flex: 1 1 auto; border-radius: 999px; min-height: 36px; padding: 5px 12px; font-size: .9rem; background: transparent; }
+  .switch button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  input[type=range] { width: 100%; accent-color: var(--accent); height: 30px; margin: 0; }
+  .range { display: grid; grid-template-columns: 74px 1fr 52px; align-items: center; gap: 8px; font-size: .85rem; }
+  .range span:last-child { text-align: right; color: var(--muted); }
   .times { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .times input[type=time] { background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 0; padding: 8px; font: inherit; color-scheme: @@mode@@; }
+  .times input[type=time] { padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); min-height: 40px; }
+  .times button { display: inline-block; min-height: 34px; padding: 4px 10px; }
   .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  .tile { background: var(--raised); padding: 8px 4px; text-align: center; border: 1px solid var(--line); }
-  .tile b { display: block; font-size: 15px; }
-  .tile span { font-size: 11px; color: var(--dim); text-transform: uppercase; }
-  .status { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; margin: 0; }
-  .status dt { color: var(--dim); }
-  .status dd { margin: 0; }
-  code { color: var(--text); white-space: nowrap; }
+  .tile { background: var(--bg); border-radius: 10px; padding: 8px 4px; text-align: center; }
+  .tile b { display: block; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+  .tile span { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .status { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: .85rem; margin: 0; }
+  .status dt { color: var(--muted); }
+  .status dd { margin: 0; overflow-wrap: anywhere; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .82rem; color: var(--text); overflow-wrap: anywhere; }
   #big { position: fixed; inset: 0; background: #000; display: none; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
   #big.open { display: flex; }
   #big img { max-width: 100vw; max-height: 100vh; object-fit: contain; }
   #big span { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 16px; color: #fff; opacity: .7; font-size: 13px; }
-  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--raised); color: var(--text);
-           border: 1px solid var(--accent); padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .2s;
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+           padding: 10px 16px; border-radius: 999px; font-size: .85rem; opacity: 0; transition: opacity .2s;
            pointer-events: none; max-width: 90vw; }
-  #toast.show { opacity: 1; }
+  #toast.show { opacity: .92; }
 </style>
 </head>
 <body>
 <main>
-  <header><h1><b>~</b> eo1</h1><span class="muted" id="clock"></span></header>
+  <header><img src="/icon.svg" alt=""><h1>EO1 frame</h1><span class="muted" id="clock"></span>
+    <a class="pill" href="@@server_ui@@" target="_blank" rel="noopener" title="Albums, display time and rescan">Server ↗</a></header>
 
   <section class="card has-update" id="updtop" style="display:none">
     <div class="head"><span>New eo1bian version</span><span class="muted" id="updtopver"></span></div>
