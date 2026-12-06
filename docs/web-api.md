@@ -31,6 +31,7 @@ Everything the page shows, in one call. The page polls it every 5 s.
   "settings": {"display_seconds": 900, "transition_seconds": 3.0},
   "offline": {"items": 120, "bytes": 98304000, "budget_bytes": 157286400},
   "scan": {"last_at": 1764866000.0, "running": false},
+  "frame": {"address": "192.168.1.41", "seen_at": 1764866790.0, "control_url": "http://192.168.1.41:2324/"},
   "version": "0.1.0"
 }
 ```
@@ -38,6 +39,8 @@ Everything the page shows, in one call. The page polls it every 5 s.
 - `now` and `next` are `null` when nothing is ready to play.
 - `preview` is the picture rendition, or the poster for a video: a URL the page can put in an `<img>`.
 - `work.current` is `null` when no rendition is being made.
+- `frame` is the address the frame last polled from (kept in memory only), and the link to eo1bian's own control
+  page on it (brightness, sleep); `null` before the frame's first poll since the server started.
 - `albums` is sorted by name; `rejected` by path.
 - `reason` is one of `not portrait`, `too long`, `unreadable`.
 

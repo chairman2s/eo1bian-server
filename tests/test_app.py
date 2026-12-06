@@ -178,3 +178,12 @@ def test_ui_page_and_icon(env):
 def test_rescan_endpoint(env):
     client, *_ = env
     assert client.post("/api/ui/rescan").json() == {"started": True}
+
+
+def test_status_links_to_the_frame_once_it_polled(env):
+    client, _fill, _clock, _config = env
+    assert client.get("/api/ui/status").json()["frame"] is None
+    client.get("/api/frame/state?scr=1080x1920")
+    frame = client.get("/api/ui/status").json()["frame"]
+    assert frame["address"] == "testclient"
+    assert frame["control_url"] == "http://testclient:2324/"

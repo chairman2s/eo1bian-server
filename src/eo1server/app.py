@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from importlib.resources import files
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 
@@ -67,7 +67,9 @@ def create_app(
         return {"ok": True}
 
     @app.get("/api/frame/state")
-    def frame_state(scr: str | None = None) -> Response:
+    def frame_state(request: Request, scr: str | None = None) -> Response:
+        if request.client:  # where the frame is: the web UI links to its own control page
+            player.saw_frame(request.client.host)
         return _json(player.frame_state())
 
     @app.get("/api/frame/playlist")

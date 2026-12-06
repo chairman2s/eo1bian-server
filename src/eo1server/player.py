@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 STATE_FORMAT = 1
 MIN_DISPLAY, MAX_DISPLAY = 10, 86_400
 MIN_TRANSITION, MAX_TRANSITION = 0.0, 10.0
+FRAME_AGENT_PORT = 2324  # eo1bian's own control page on the frame
 
 
 def media_url(rel: str) -> str:
@@ -56,6 +57,7 @@ class Player:
         self._albums_version = 0
         self._saved_now: str | None = None
         self._offline: tuple[tuple[int, int], list[Entry]] | None = None
+        self._frame: tuple[str, float] | None = None  # (address, when) of the last frame poll; not saved
 
     # ---- state.json ----
 
@@ -172,6 +174,9 @@ class Player:
 
     # ---- what the frame reads ----
 
+    def saw_frame(self, address: str) -> None:
+        self._frame = (address, self._clock())
+
     def frame_state(self) -> dict[str, Any]:
         """GET /api/frame/state."""
         with self._lock:
@@ -261,6 +266,7 @@ class Player:
                 "budget_bytes": self.config.offline_budget_bytes,
             },
             "scan": {"last_at": self.catalog.last_scan_at, "running": self.catalog.scanning},
+            "frame": _frame_info(self._frame),
             "version": __version__,
         }
 
@@ -293,6 +299,14 @@ def _ui_item(e: Entry, now: Now | None = None) -> dict[str, Any]:
     if now is not None:
         d.update(started_at=now.started_at, remaining_s=round(now.remaining, 1))
     return d
+
+
+def _frame_info(seen: tuple[str, float] | None) -> dict[str, Any] | None:
+    if seen is None:
+        return None
+    address, at = seen
+    host = f"[{address}]" if ":" in address else address
+    return {"address": address, "seen_at": at, "control_url": f"http://{host}:{FRAME_AGENT_PORT}/"}
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:

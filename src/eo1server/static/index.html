@@ -40,6 +40,8 @@ button, input, select { font: inherit; color: inherit; }
 header { display: flex; align-items: center; gap: 10px; padding: 4px 2px 14px; }
 header img { width: 32px; height: 32px; }
 header .ver { color: var(--muted); font-size: .8rem; }
+.framelink { color: var(--muted); font-size: .8rem; text-decoration: none; border: 1px solid currentColor; border-radius: 999px; padding: 2px 10px; }
+.framelink:hover { color: inherit; }
 .conn { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .conn.ok .dot { background: var(--ok); }
@@ -150,6 +152,7 @@ select { padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; 
     <h1>EO1 server</h1>
     <span class="ver" id="ver"></span>
     <span class="conn" id="conn"><span class="dot"></span><span id="connText">Connecting…</span></span>
+    <a class="framelink" id="frameLink" target="_blank" rel="noopener" hidden title="Brightness, sleep and the frame's own settings">Frame page ↗</a>
   </header>
   <div class="banner" id="banner" role="alert" aria-live="assertive"></div>
 
@@ -379,6 +382,9 @@ select { padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; 
     applied = my;
     status = s; fetchedAt = performance.now(); refreshAtZero = !!(s.now && s.now.remaining_s > 1);
     $("ver").textContent = s.version ? `v${s.version}` : "";
+    const frameUrl = safeUrl(s.frame && s.frame.control_url);
+    $("frameLink").hidden = !frameUrl;
+    if (frameUrl) $("frameLink").href = frameUrl;
     renderNow(); renderAlbums(); renderSettings(); renderStatus(); renderRejected();
     tick();
   }
