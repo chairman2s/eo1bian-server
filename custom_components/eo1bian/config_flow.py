@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Mapping
 from typing import Any
 
@@ -35,7 +36,7 @@ class Eo1ConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect"
             else:
                 self._data = {CONF_SERVER: base, CONF_NOTIFY_KEY: user_input.get(CONF_NOTIFY_KEY, "").strip()}
-                self._frame_seen = ((status.get("frame") or {}).get("address")) or ""
+                self._frame_seen = _ip((status.get("frame") or {}).get("address"))
                 return await self.async_step_frame()
         return self.async_show_form(
             step_id="user",
@@ -86,6 +87,14 @@ class Eo1ConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({vol.Required(CONF_FRAME_TOKEN): str}),
             errors=errors,
         )
+
+
+def _ip(value: object) -> str:
+    """The server's word for where the frame is: used only if it is a plain IP address (it ends up in the form)."""
+    try:
+        return str(ipaddress.ip_address(str(value)))
+    except ValueError:
+        return ""
 
 
 async def _check_frame(hass, host: str, token: str) -> dict[str, str]:
