@@ -219,6 +219,11 @@ Built in this order; each is useful on its own.
 - How it was built: a notification starts when the frame next asks what to show. A frame with its screen off
   does not poll, so "waits for the screen" needs no access to the frame. Next or previous on the frame
   dismisses the one showing.
+- Over a video the art stands still while a notification shows: the card is a picture (the video's first
+  frame with the band). Kept that way (2026-12-09). A band over the moving video would need the server to
+  re-encode the video with the band (about 5 s on the ZimaCube), or eo1-layers to blend it into every frame on
+  the frame's CPU (the load eo1bian removed). The frame's two display layers have only a whole-layer alpha,
+  and resizing one flashes the panel, so they cannot hold a band over a video.
 - Urgent wake-up (2026-12-08): the agent could switch the screen only "by hand", and off by hand keeps it dark
   past the next scheduled morning. So our patch adds a `wake` command to `agent.py`
   (`docs/upstream/0002-agent-wake.patch`, shipped like the player fix): on for N seconds, then dark again only
