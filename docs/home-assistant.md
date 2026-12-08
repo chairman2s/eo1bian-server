@@ -11,7 +11,8 @@ talks to eo1bian-server for what plays, and to the frame's own agent for the scr
    - **Server address**: `http://192.168.1.13:8090`.
    - **Notification key**: the server's `NOTIFY_KEY` (empty: no notifications).
    - **Frame address**: filled in from where the server last saw the frame.
-   - **Access code**: `token=` in the frame's `eo1.txt`. Leave it empty to skip the screen entities.
+   - **Access code**: the frame's control page password (how to read it: [notifications.md](notifications.md)).
+     Leave it empty to skip the screen entities.
 
 Without HACS: copy `custom_components/eo1bian` into Home Assistant's `config/custom_components/`.
 

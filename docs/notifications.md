@@ -9,10 +9,18 @@ back with the display time it had left; the cycle does not move.
 Set `NOTIFY_KEY` on the server to a long random string (for example `openssl rand -hex 24`). Without it, the
 endpoints below answer 503.
 
-Optionally set `FRAME_TOKEN` to the frame's access code (`token=` in its `eo1.txt`) and `FRAME_ADDRESS` to
+Optionally set `FRAME_TOKEN` to the frame's access code (see below) and `FRAME_ADDRESS` to
 its IP address (192.168.1.41; give it a DHCP reservation). The code is sent only to that address, never to
 whatever device polled last. With both, the server tells the frame to look at once, so a notification shows
 within a second or two. Without them, it shows at the frame's next poll (within 10 s).
+
+The frame's access code is its password for its control page. Unless `eo1.txt` sets `token=`, the frame
+makes a random one at its first start and keeps it on its boot partition; the QR code it shows (hold its
+button for 4 s) carries it. To read it, run this in your own terminal:
+
+```sh
+ssh eo1@192.168.1.41 'sudo sed -n "s/^token=//p" /etc/eo1/eo1.conf'
+```
 
 ## How it behaves
 

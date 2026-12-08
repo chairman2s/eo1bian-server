@@ -18,13 +18,13 @@
         "description": "For the screen, its brightness and a screenshot, Home Assistant talks to the frame directly. The address is filled in from where the server last saw a frame ({seen}): anything on the network can poll the server, so check that it is your EO1's address before you give its access code. Leave the access code empty to skip this.",
         "data": {
           "frame": "Frame address",
-          "frame_token": "Access code (token= in the frame's eo1.txt)"
+          "frame_token": "Access code (the frame's control page password)"
         }
       },
       "reauth_confirm": {
         "title": "The frame refused the access code",
         "data": {
-          "frame_token": "Access code (token= in the frame's eo1.txt)"
+          "frame_token": "Access code (the frame's control page password)"
         }
       }
     },
