@@ -3,6 +3,7 @@ renditions themselves."""
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import re
@@ -11,10 +12,11 @@ from contextlib import asynccontextmanager
 from importlib.resources import files
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 
+from . import frame_agent, notify
 from .catalog import Catalog
 from .config import Config
 from .player import MAX_DISPLAY, MAX_TRANSITION, MIN_DISPLAY, MIN_TRANSITION, Player, UnknownAlbum
@@ -28,6 +30,14 @@ _NO_STORE = {"Cache-Control": "no-store"}
 
 class AlbumSwitch(BaseModel):
     enabled: bool
+
+
+class NotificationPost(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+    title: str = Field("", max_length=200)
+    seconds: float = Field(notify.DEFAULT_SECONDS, ge=notify.MIN_SECONDS, le=notify.MAX_SECONDS)
+    urgent: bool = False
+    tag: str = Field("", max_length=100)
 
 
 class Settings(BaseModel):
@@ -88,13 +98,55 @@ def create_app(
 
     @app.get("/media/{folder}/{name}")
     def rendition(folder: str, name: str) -> FileResponse:
-        if folder not in ("img", "vid") or not _RENDITION_NAME.match(name):
+        if folder not in ("img", "vid", "note") or not _RENDITION_NAME.match(name):
             raise HTTPException(404)
         path = config.cache_dir / folder / name
         if not path.is_file():
             raise HTTPException(404)
         media_type = "video/mp4" if name.endswith(".mp4") else "image/jpeg"
         return FileResponse(path, media_type=media_type, headers=_IMMUTABLE)
+
+    # ---- notifications (Home Assistant; docs/notifications.md) ----
+
+    def notify_key(authorization: str = Header("")) -> None:
+        if not config.notify_key:
+            raise HTTPException(503, "notifications are off: set NOTIFY_KEY on the server")
+        scheme, _, key = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(key.strip().encode(), config.notify_key.encode()):
+            raise HTTPException(401, "wrong or missing key", headers={"WWW-Authenticate": "Bearer"})
+
+    def poke_frame() -> None:
+        """Tells the frame to ask again now, rather than at its next poll (needs its access code)."""
+        seen = player.frame_seen()
+        if config.frame_token and seen:
+            frame_agent.send_later(seen, config.frame_token, "poll")
+
+    @app.post("/api/notify", dependencies=[Depends(notify_key)])
+    def notify_post(body: NotificationPost) -> Response:
+        try:
+            note, place = player.notes.post(
+                body.message, title=body.title, seconds=body.seconds, urgent=body.urgent, tag=body.tag
+            )
+        except notify.QueueFull:
+            raise HTTPException(429, f"{notify.MAX_WAITING} notifications are waiting already") from None
+        player.note_changed()
+        poke_frame()
+        return _json({"tag": note.tag, "place": place})
+
+    @app.delete("/api/notify", dependencies=[Depends(notify_key)])
+    def notify_clear_all() -> Response:
+        cleared = player.notes.clear()
+        player.note_changed()
+        poke_frame()
+        return _json({"cleared": cleared})
+
+    @app.delete("/api/notify/{tag}", dependencies=[Depends(notify_key)])
+    def notify_clear(tag: str) -> Response:
+        cleared = player.notes.clear(tag)
+        player.note_changed()
+        if cleared:
+            poke_frame()
+        return _json({"cleared": cleared})
 
     # ---- the web UI ----
 

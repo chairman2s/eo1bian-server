@@ -95,6 +95,7 @@ class Cycle:
         self._queue: deque[str] = deque()
         self._upcoming: list[str] | None = None  # the next cycle's order, once decided
         self._history: deque[str] = deque(maxlen=HISTORY_DEPTH)
+        self._held_at: float | None = None  # time stands still for the cycle from here (a notification shows)
 
     # --- public interface ---------------------------------------------------------------------------------------
 
@@ -107,8 +108,8 @@ class Cycle:
         seconds = _positive(seconds)
         self._catch_up()
         self._display = seconds
-        if self._current is not None and self._now() - self._started_at >= seconds:
-            self._step(self._now())
+        if self._current is not None and self._time() - self._started_at >= seconds:
+            self._step(self._time())
 
     def sync(self, ids: Iterable[str]) -> None:
         """Make the playable set exactly ``ids``: new ones join the rest of this cycle, gone ones leave now."""
@@ -125,13 +126,13 @@ class Cycle:
             self._insert_into_queue(added)
             self._upcoming = None  # the next cycle must include them too; decided afresh when needed
         if self._current is None and self._members:
-            self._step(self._now(), remember=False)
+            self._step(self._time(), remember=False)
 
     def current(self) -> Now | None:
         self._catch_up()
         if self._current is None:
             return None
-        shown = self._now() - self._started_at
+        shown = self._time() - self._started_at
         remaining = min(self._display, max(0.0, self._display - shown))
         return Now(self._current, self._started_at, remaining)
 
@@ -147,7 +148,7 @@ class Cycle:
         self._catch_up()
         if self._current is None:
             return None
-        self._step(self._now())
+        self._step(self._time())
         return self.current()
 
     def prev(self) -> Now | None:
@@ -159,17 +160,40 @@ class Cycle:
             if candidate in self._members:
                 self._current = candidate
                 break
-        self._started_at = self._now()
+        self._started_at = self._time()
         return self.current()
+
+    @property
+    def held(self) -> bool:
+        return self._held_at is not None
+
+    def hold(self, at: float | None = None) -> None:
+        """Stops the clock for the current item (from ``at``, default now): a notification is on screen."""
+        if self._held_at is None:
+            at = self._now() if at is None else min(at, self._now())
+            self._catch_up_to(at)
+            self._held_at = at
+
+    def release(self, at: float | None = None) -> None:
+        """Starts the clock again; the current item gets back the time it had left when held. ``at`` is when the
+        hold really ended (default now), for a release noticed later."""
+        if self._held_at is None:
+            return
+        at = self._now() if at is None else min(max(at, self._held_at), self._now())
+        self._started_at += at - self._held_at
+        self._held_at = None
 
     def to_dict(self) -> dict[str, Any]:
         self._catch_up()
+        started_at = self._started_at
+        if self._held_at is not None:  # saved as if released now: a restart forgets the notification
+            started_at += self._now() - self._held_at
         return {
             "format": _FORMAT,
             "display_seconds": self._display,
             "members": sorted(self._members),
             "current": self._current,
-            "started_at": self._started_at,
+            "started_at": started_at,
             "queue": list(self._queue),
             "upcoming": self._upcoming,
             "history": list(self._history),
@@ -223,11 +247,18 @@ class Cycle:
             order[0], order[swap] = order[swap], order[0]
         return order
 
+    def _time(self) -> float:
+        """The cycle's clock: wall-clock time, standing still while held."""
+        return self._held_at if self._held_at is not None else self._now()
+
     def _catch_up(self) -> None:
         """Advance by wall-clock time: whole display times passed since the current item started."""
+        self._catch_up_to(self._time())
+
+    def _catch_up_to(self, now: float) -> None:
         if self._current is None:
             return
-        steps = math.floor((self._now() - self._started_at) / self._display)
+        steps = math.floor((now - self._started_at) / self._display)
         if steps > 0:
             self._advance(steps)
 
@@ -271,7 +302,7 @@ class Cycle:
         if self._current in removed:
             self._current = None
             if self._members:
-                self._step(self._now(), remember=False)
+                self._step(self._time(), remember=False)
 
     def _insert_into_queue(self, added: set[str]) -> None:
         """Put ``added`` at random places in the queue (the rest of this cycle), in O(len(queue) + len(added))."""

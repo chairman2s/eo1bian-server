@@ -51,6 +51,8 @@ uv run ruff check . && uv run ruff format --check .
 | `OFFLINE_BUDGET_MB` | `150` | Size of the frame's offline copy |
 | `MAX_VIDEO_SECONDS`, `MAX_VIDEO_MB` | `60`, `35` | Longer or bigger videos are rejected |
 | `DISPLAY_SECONDS`, `TRANSITION_SECONDS` | `900`, `3` | Starting values; then set in the web UI |
+| `NOTIFY_KEY` | none | The key Home Assistant posts notifications with; none: notifications are off ([`notifications.md`](docs/notifications.md)) |
+| `FRAME_TOKEN` | none | The frame's access code: a notification then shows at once instead of at the next poll |
 | `LOG_LEVEL`, `ACCESS_LOG` | `INFO`, off | |
 
 ## Code
@@ -63,6 +65,8 @@ uv run ruff check . && uv run ruff format --check .
 | `catalog.py` | Every source file's status; the background scan and rendition work |
 | `cycle.py` | The cycle: what is on screen now, next and previous |
 | `offline.py` | Chooses the offline copy |
+| `notify.py`, `notecard.py` | The notification queue; the picture of one over the art |
+| `frame_agent.py` | Asks the frame's own agent to do something (look again now) |
 | `player.py` | Album switches, settings, and the JSON for the frame and the web UI |
 | `app.py` | The HTTP endpoints ([`frame-contract.md`](docs/frame-contract.md), [`web-api.md`](docs/web-api.md)) |
 | `static/index.html` | The web UI |

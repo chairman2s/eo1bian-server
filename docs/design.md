@@ -214,7 +214,15 @@ Built in this order; each is useful on its own.
   install from stick, the live remote (ntfy) and Tailscale remote access. Home Assistant is the remote.
 - The page source and a build/install script live in this repo.
 
-### 2. Notifications
+### 2. Notifications (built 2026-12-08, except the urgent wake-up; see [notifications.md](notifications.md))
+
+- How it was built: a notification starts when the frame next asks what to show. A frame with its screen off
+  does not poll, so "waits for the screen" needs no access to the frame. Next or previous on the frame
+  dismisses the one showing.
+- Open: the frame's agent can switch the screen on and off only "by hand". Off by hand keeps the screen dark
+  past the next scheduled morning, so switching it off again after an urgent notification would leave it
+  dark the next day. Waking needs a non-manual switch in the agent first.
+
 
 - Home Assistant posts a **notification** to the server; the server draws it as a banner over the current art
   (a dark bar on the bottom third: title, message, optional icon) and shows it as a temporary item.

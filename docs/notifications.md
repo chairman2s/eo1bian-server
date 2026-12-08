@@ -1,0 +1,88 @@
+# Notifications
+
+Home Assistant (or anything with the key) posts a **notification**. The frame shows it over the art on
+screen: a dark band over the bottom third with the title and the message. When its time is up, the art comes
+back with the display time it had left; the cycle does not move.
+
+## Turning them on
+
+Set `NOTIFY_KEY` on the server to a long random string (for example `openssl rand -hex 24`). Without it, the
+endpoints below answer 503.
+
+Optionally set `FRAME_TOKEN` to the frame's access code (`token=` in its `eo1.txt`). With it, the server
+tells the frame to look at once, so a notification shows within a second or two. Without it, it shows at the
+frame's next poll (within 10 s).
+
+## How it behaves
+
+- **Waiting while the screen sleeps.** A sleeping frame does not poll, so a notification waits and starts when
+  the screen comes on, with its full time.
+- **Queue.** One shows at a time; up to 5 more wait. A sixth is refused (429). Urgent ones go ahead of the
+  others in the queue.
+- **Replacing.** A post with the `tag` of one that is waiting or showing replaces it in place. A showing one
+  keeps its time and gets the new text ("Washer: 9 min left").
+- **Clearing.** `DELETE` by tag, or all at once. On the frame, next or previous dismisses the one showing (and
+  leaves the art where it was).
+- **Not kept.** A server restart forgets them.
+- **Not yet:** an urgent notification does not wake a sleeping screen yet, and there are no pictures in
+  notifications (a doorbell snapshot) yet.
+
+## API
+
+Every call needs `Authorization: Bearer <NOTIFY_KEY>`.
+
+### `POST /api/notify`
+
+```json
+{"title": "Someone is at the door", "message": "Front door, 18:42", "seconds": 60, "urgent": false, "tag": "door"}
+```
+
+| Field | | |
+|---|---|---|
+| `message` | required | 1 to 1000 characters. It is cut with … when it does not fit the band. |
+| `title` | optional | Up to 200 characters; at most two lines on the frame. |
+| `seconds` | `60` | How long it shows: 5 to 3600. |
+| `urgent` | `false` | Ahead of the others in the queue. |
+| `tag` | made up | Up to 100 characters, to replace or clear it later. |
+
+Answers `{"tag": "door", "place": 1}`: `place` 0 means it replaced the one showing; 1 is next in line.
+
+### `DELETE /api/notify/{tag}` and `DELETE /api/notify`
+
+Clear one, or all. Answers `{"cleared": 1}`.
+
+## From Home Assistant (until the integration exists)
+
+`configuration.yaml`:
+
+```yaml
+rest_command:
+  eo1_notify:
+    url: http://192.168.1.13:8090/api/notify
+    method: post
+    headers:
+      authorization: !secret eo1_notify_auth    # "Bearer <NOTIFY_KEY>" in secrets.yaml
+    content_type: application/json
+    payload: >-
+      {"title": {{ title | default('') | tojson }}, "message": {{ message | tojson }},
+       "seconds": {{ seconds | default(60) }}, "urgent": {{ urgent | default(false) | tojson }},
+       "tag": {{ tag | default('') | tojson }}}
+  eo1_clear:
+    url: http://192.168.1.13:8090/api/notify/{{ tag }}
+    method: delete
+    headers:
+      authorization: !secret eo1_notify_auth
+```
+
+In an automation:
+
+```yaml
+action: rest_command.eo1_notify
+data:
+  title: Washing machine
+  message: Done. Time to hang it up.
+  seconds: 120
+  tag: washer
+```
+
+Or from a shell: `curl -H "Authorization: Bearer $KEY" -d '{"message":"hi"}' -H 'Content-Type: application/json' http://192.168.1.13:8090/api/notify`

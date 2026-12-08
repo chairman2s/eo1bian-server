@@ -1,0 +1,174 @@
+"""Notifications: the queue, the cycle holding still while one shows, and the HTTP side."""
+
+import random
+
+import pytest
+from fakes import Clock, FakeRender, add, fake_check, fake_probe, make_config
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from eo1server import notecard
+from eo1server.app import create_app
+from eo1server.catalog import Catalog
+from eo1server.cycle import Cycle
+from eo1server.notify import MAX_WAITING, Notes, QueueFull
+from eo1server.player import Player
+
+KEY = {"Authorization": "Bearer s3cret"}
+
+# ---- the queue ----
+
+
+def test_a_notification_waits_until_the_frame_asks():
+    clock = Clock()
+    notes = Notes(clock)
+    note, place = notes.post("Washing machine done", seconds=60)
+    assert place == 1 and notes.showing() is None  # the frame has not asked: its screen may be asleep
+    clock.advance(3600)
+    assert notes.showing(start=True) is note and note.shown_at == clock()  # the full minute, from now
+    clock.advance(59)
+    assert notes.showing() is note
+    clock.advance(1)
+    assert notes.showing(start=True) is None
+
+
+def test_queue_order_urgent_first_and_a_limit():
+    notes = Notes(Clock())
+    notes.post("a")
+    notes.post("b")
+    _, place = notes.post("door", urgent=True)
+    assert place == 1
+    assert [n.message for n in notes.waiting()] == ["door", "a", "b"]
+    for i in range(MAX_WAITING - 3):
+        notes.post(f"x{i}")
+    with pytest.raises(QueueFull):
+        notes.post("one too many")
+
+
+def test_a_tag_replaces_and_clears():
+    clock = Clock()
+    notes = Notes(clock)
+    notes.post("Washer: 10 min left", tag="washer", seconds=600)
+    first = notes.showing(start=True)
+    clock.advance(30)
+    _, place = notes.post("Washer: 9 min left", tag="washer", seconds=600)
+    now = notes.showing()
+    assert place == 0 and now.message == "Washer: 9 min left" and now.shown_at == first.shown_at
+    assert now.look != first.look  # a new picture for the new text
+    notes.post("other")
+    assert notes.clear("washer") == 1 and notes.showing() is None
+    assert notes.clear() == 1 and notes.waiting() == []
+
+
+# ---- the cycle holds still ----
+
+
+def test_cycle_hold_keeps_the_time_left():
+    clock = Clock()
+    c = Cycle(100, now=clock, rng=random.Random(1))
+    c.sync(["a", "b", "c"])
+    first = c.current().id
+    clock.advance(40)
+    c.hold()
+    clock.advance(500)  # far past its display time
+    assert c.current().id == first and c.current().remaining == 60
+    c.release()
+    assert c.current().id == first and c.current().remaining == 60
+    clock.advance(60)
+    assert c.current().id != first
+
+
+def test_cycle_release_at_the_real_end():
+    clock = Clock()
+    c = Cycle(100, now=clock, rng=random.Random(1))
+    c.sync(["a", "b"])
+    clock.advance(10)
+    c.hold()
+    clock.advance(60)
+    end = clock()
+    clock.advance(50)  # noticed later (the frame slept)
+    c.release(at=end)
+    assert c.current().remaining == pytest.approx(40)  # 90 left at the hold, 50 of them since it ended
+
+
+# ---- the card ----
+
+
+def test_card_is_a_portrait_jpeg_with_a_dark_band(tmp_path):
+    art = tmp_path / "art.jpg"
+    Image.new("RGB", (900, 1600), (250, 250, 250)).save(art)
+    data = notecard.card(art, "Someone is at the door", "word " * 400)  # far too long: cut with …
+    (tmp_path / "c.jpg").write_bytes(data)
+    with Image.open(tmp_path / "c.jpg") as im:
+        assert im.format == "JPEG" and im.size == (1080, 1920)
+        assert im.getpixel((540, 200))[0] > 200  # the art above
+        assert im.getpixel((20, 1900))[0] < 80  # the band below: dark, a little of the art through
+    assert notecard.card(None, "", "x")  # no art: on black
+
+
+# ---- HTTP ----
+
+
+@pytest.fixture
+def env(tmp_path):
+    config = make_config(tmp_path, notify_key="s3cret")
+    clock = Clock()
+    catalog = Catalog(config, probe=fake_probe, check=fake_check, render=FakeRender(), clock=clock)
+    player = Player(config, catalog, clock=clock, rng=random.Random(1))
+    for rel in ("A/one.jpg", "A/two.jpg", "A/three.jpg"):
+        add(config, rel)
+    catalog.rescan()
+    catalog.run_pending()
+    with TestClient(create_app(config, catalog=catalog, player=player, background=False)) as client:
+        yield client, clock
+
+
+def test_posting_needs_the_key(env):
+    client, _ = env
+    assert client.post("/api/notify", json={"message": "hi"}).status_code == 401
+    assert (
+        client.post("/api/notify", json={"message": "hi"}, headers={"Authorization": "Bearer nope"}).status_code == 401
+    )
+    assert client.post("/api/notify", json={"message": ""}, headers=KEY).status_code == 422
+
+
+def test_notifications_are_off_without_a_key(tmp_path):
+    config = make_config(tmp_path)
+    with TestClient(create_app(config, background=False)) as client:
+        assert client.post("/api/notify", json={"message": "hi"}, headers=KEY).status_code == 503
+
+
+def test_a_notification_shows_over_the_art_then_the_art_comes_back(env):
+    client, clock = env
+    art = client.get("/api/frame/state").json()
+    clock.advance(100)  # 800 s of the art's 900 left
+    r = client.post("/api/notify", json={"title": "Door", "message": "Someone rang", "seconds": 30}, headers=KEY)
+    assert r.status_code == 200 and r.json()["place"] == 1
+    st = client.get("/api/frame/state").json()
+    assert st["item"]["id"].startswith("note-") and st["remaining_ms"] == 30_000
+    assert st["next"]["id"] == art["item"]["id"]  # fetched ahead for the way back
+    assert client.get(st["item"]["url"]).status_code == 200
+    ui = client.get("/api/ui/status").json()["notification"]
+    assert ui["showing"]["title"] == "Door" and ui["waiting"] == 0
+    clock.advance(30)
+    back = client.get("/api/frame/state").json()
+    assert back["item"]["id"] == art["item"]["id"] and back["remaining_ms"] == 800_000
+
+
+def test_next_dismisses_a_notification_and_the_art_stays(env):
+    client, clock = env
+    art = client.get("/api/frame/state").json()["item"]["id"]
+    client.post("/api/notify", json={"message": "x"}, headers=KEY)
+    assert client.get("/api/frame/state").json()["item"]["id"].startswith("note-")
+    clock.advance(5)
+    client.post("/api/now/next")
+    assert client.get("/api/frame/state").json()["item"]["id"] == art
+
+
+def test_clearing_by_tag(env):
+    client, _ = env
+    client.post("/api/notify", json={"message": "x", "tag": "door"}, headers=KEY)
+    client.get("/api/frame/state")
+    assert client.delete("/api/notify/door", headers=KEY).json() == {"cleared": 1}
+    assert not client.get("/api/frame/state").json()["item"]["id"].startswith("note-")
+    assert client.delete("/api/notify/door", headers=KEY).json() == {"cleared": 0}

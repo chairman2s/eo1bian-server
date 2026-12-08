@@ -32,6 +32,7 @@ Everything the page shows, in one call. The page polls it every 5 s.
   "offline": {"items": 120, "bytes": 98304000, "budget_bytes": 157286400},
   "scan": {"last_at": 1764866000.0, "running": false},
   "frame": {"address": "192.168.1.41", "seen_at": 1764866790.0, "control_url": "http://192.168.1.41:2324/"},
+  "notification": {"showing": {"title": "Door", "message": "Someone rang", "ends_at": 1764866830.0}, "waiting": 0},
   "server_time": 1764866800.0,
   "version": "0.1.0"
 }
@@ -40,6 +41,8 @@ Everything the page shows, in one call. The page polls it every 5 s.
 - `now` and `next` are `null` when nothing is ready to play.
 - `preview` is the picture rendition, or the poster for a video: a URL the page can put in an `<img>`.
 - `work.current` is `null` when no rendition is being made.
+- `notification`: the notification over the art now (`null` if none) and how many wait
+  ([`notifications.md`](notifications.md)).
 - `server_time` is the server's clock: the UI measures `seen_at`, `last_at` and `started_at` against it, so a
   phone whose clock is off still shows the right "2 min ago".
 - `frame` is the address the frame last polled from (kept in memory only), and the link to eo1bian's own control

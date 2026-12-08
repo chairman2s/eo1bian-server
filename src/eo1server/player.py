@@ -16,11 +16,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import __version__, offline
+from . import __version__, notecard, offline
 from .catalog import Catalog, Entry, Status
 from .config import Config
 from .cycle import Cycle, Now
 from .models import Kind
+from .notify import Note, Notes
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +59,8 @@ class Player:
         self._saved_now: str | None = None
         self._offline: tuple[tuple[int, int], list[Entry]] | None = None
         self._frame: tuple[str, float] | None = None  # (address, when) of the last frame poll; not saved
+        self.notes = Notes(clock)  # not saved either: a restart forgets them
+        self._note_shown: Note | None = None  # the notification the cycle is held for
 
     # ---- state.json ----
 
@@ -142,15 +145,65 @@ class Player:
 
     def next(self) -> None:
         with self._lock:
+            if self._dismiss_note():
+                return
             self._sync()
             self.cycle.next()
             self._save_quietly()
 
     def prev(self) -> None:
         with self._lock:
+            if self._dismiss_note():
+                return
             self._sync()
             self.cycle.prev()
             self._save_quietly()
+
+    # ---- notifications ----
+
+    def _note_step(self, *, start: bool) -> Note | None:
+        """The notification showing now (with start, the next waiting one starts if none shows); holds the cycle
+        while one shows, so the art comes back with the time it had left. Call with the lock held."""
+        note = self.notes.showing(start=start)
+        shown = self._note_shown
+        if shown is not None and (note is None or note.shown_at != shown.shown_at):
+            end = shown.ends_at if note is None or shown.ends_at is None else min(shown.ends_at, self._clock())
+            self.cycle.release(at=end)  # at its real end, also when that is noticed later
+        if note is not None and not self.cycle.held:
+            self.cycle.hold(at=note.shown_at)
+        self._note_shown = note
+        return note
+
+    def _dismiss_note(self) -> bool:
+        if self.notes.dismiss() is None:
+            return False
+        self._note_step(start=False)
+        return True
+
+    def note_changed(self) -> None:
+        """After a post or a clear: the cycle follows at once (a cleared notification gives the art back)."""
+        with self._lock:
+            self._note_step(start=False)
+
+    def _note_card(self, note: Note) -> str:
+        """The notification's picture over the art now held on screen: its URL. Made once per text."""
+        rel = f"note/{note.look}.jpg"
+        path = self.config.cache_dir / rel
+        if not path.is_file():
+            cur = self._now()
+            art = None
+            if cur and cur[1].rendition:
+                r = cur[1].rendition
+                art = self.config.cache_dir / (r.poster if r.kind is Kind.VIDEO and r.poster else r.file)
+            data = notecard.card(art, note.title, note.message)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            for old in path.parent.glob("*.jpg"):  # earlier cards: the frame has long fetched them
+                if self._clock() - old.stat().st_mtime > 600:
+                    old.unlink(missing_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+        return media_url(rel)
 
     # ---- settings ----
 
@@ -177,9 +230,17 @@ class Player:
     def saw_frame(self, address: str) -> None:
         self._frame = (address, self._clock())
 
+    def frame_seen(self) -> str | None:
+        """The frame's address, if it polled lately (a sleeping frame does not poll)."""
+        f = self._frame
+        return f[0] if f and self._clock() - f[1] < 3 * self.config.poll_ms / 1000 + 30 else None
+
     def frame_state(self) -> dict[str, Any]:
         """GET /api/frame/state."""
         with self._lock:
+            note = self._note_step(start=True)  # the frame asks: its screen is on
+            if note is not None:
+                return self._note_state(note)
             cur = self._now()
             nxt = self.catalog.get(self.cycle.peek_next() or "") if cur else None
             state: dict[str, Any] = {
@@ -193,6 +254,19 @@ class Player:
             if nxt is not None and nxt.status is Status.READY and cur and nxt.key != cur[1].key:
                 state["next"] = _frame_item(nxt)
             return state
+
+    def _note_state(self, note: Note) -> dict[str, Any]:
+        cur = self._now()
+        state: dict[str, Any] = {
+            "item": {"id": f"note-{note.look}", "type": "image", "url": self._note_card(note)},
+            "transition": min(self.transition, 1.0),  # a message comes in quickly
+            "poll_ms": self.config.poll_ms,
+            "remaining_ms": max(0, int(((note.ends_at or 0) - self._clock()) * 1000)),
+            "blank": False,
+        }
+        if cur:
+            state["next"] = _frame_item(cur[1])  # the art comes back after it: fetched ahead
+        return state
 
     def playlist(self) -> dict[str, Any]:
         """GET /api/frame/playlist: the offline copy (pictures only, within the budget; see ADR 0001)."""
@@ -229,6 +303,8 @@ class Player:
     def status(self) -> dict[str, Any]:
         """GET /api/ui/status (docs/web-api.md)."""
         with self._lock:
+            note = self._note_step(start=False)
+            waiting = len(self.notes.waiting())
             cur = self._now()
             nxt = self.catalog.get(self.cycle.peek_next() or "") if cur else None
             offline_entries = self._offline_entries()
@@ -267,6 +343,10 @@ class Player:
             },
             "scan": {"last_at": self.catalog.last_scan_at, "running": self.catalog.scanning},
             "frame": _frame_info(self._frame),
+            "notification": {
+                "showing": {"title": note.title, "message": note.message, "ends_at": note.ends_at} if note else None,
+                "waiting": waiting,
+            },
             "server_time": self._clock(),
             "version": __version__,
         }

@@ -172,6 +172,7 @@ select { padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; 
           <div class="info">
             <div class="title" id="nowTitle">Nothing ready to play</div>
             <div class="meta" id="nowMeta"></div>
+            <div class="small" id="noteNow" hidden></div>
             <div class="count" id="countdown" aria-hidden="true"></div>
             <div class="sr" id="countSr"></div>
             <div class="bar" id="progress" hidden><i></i></div>
@@ -432,6 +433,11 @@ select { padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; 
       $("nowMeta").replaceChildren(el("span", "small muted", "Switch on an album with ready files."));
     }
     $("progress").hidden = !has;
+    const note = status.notification || {}, on = note.showing;
+    $("noteNow").hidden = !on && !note.waiting;
+    $("noteNow").textContent = on
+      ? `A notification is over the art: ${on.title || on.message}${note.waiting ? ` (${note.waiting} more waiting)` : ""}`
+      : note.waiting ? `${plural(note.waiting, "notification")} waiting for the frame` : "";
     for (const b of [$("prev"), $("next")]) b.disabled = !has || !!b.dataset.busy;
 
     $("nextUp").hidden = !nx;

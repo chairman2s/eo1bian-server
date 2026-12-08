@@ -30,7 +30,7 @@ LABEL org.opencontainers.image.title="eo1bian-server" \
       org.opencontainers.image.source="https://github.com/chairman2s/eo1bian-server"
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg \
+ && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/.venv /app/.venv

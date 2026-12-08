@@ -37,6 +37,8 @@ class Config:
     poll_ms: int = 10_000
     default_display_seconds: int = 900
     default_transition_seconds: float = 3.0
+    notify_key: str = ""  # Home Assistant's key for posting notifications; none: notifications are off
+    frame_token: str = ""  # the frame's access code: lets the server tell it to look for a notification at once
     limits: Limits = Limits()
 
     @property
@@ -57,6 +59,8 @@ class Config:
             poll_ms=max(2000, _int("POLL_MS", 10_000)),
             default_display_seconds=_int("DISPLAY_SECONDS", 900),
             default_transition_seconds=_float("TRANSITION_SECONDS", 3.0),
+            notify_key=os.environ.get("NOTIFY_KEY", "").strip(),
+            frame_token=os.environ.get("FRAME_TOKEN", "").strip(),
             limits=Limits(
                 max_video_seconds=_float("MAX_VIDEO_SECONDS", 60.0),
                 max_video_bytes=_int("MAX_VIDEO_MB", 35) * 1024 * 1024,
