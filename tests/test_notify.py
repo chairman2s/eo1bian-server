@@ -196,3 +196,39 @@ def test_an_urgent_notification_wakes_the_frame(tmp_path, monkeypatch):
         client.post("/api/notify", json={"message": "not urgent"}, headers=KEY)
     # the urgent one: lit for its 30 s and the 10 s it takes; the other: no poke, the frame has not polled
     assert sent == [(("192.168.1.41", "tok", "wake"), {"seconds": "40"})]
+
+
+def _png(color, size=(1600, 900)):
+    import base64
+    import io
+
+    out = io.BytesIO()
+    Image.new("RGB", size, color).save(out, "PNG")
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def test_a_picture_shows_instead_of_the_art(env, tmp_path):
+    client, clock = env
+    art = client.get("/api/frame/state").json()["item"]["id"]
+    r = client.post("/api/notify", json={"picture": _png((0, 200, 0)), "seconds": 20}, headers=KEY)
+    assert r.status_code == 200
+    st = client.get("/api/frame/state").json()
+    assert st["item"]["id"].startswith("note-") and st["remaining_ms"] == 20_000
+    (tmp_path / "card.jpg").write_bytes(client.get(st["item"]["url"]).content)
+    with Image.open(tmp_path / "card.jpg") as im:
+        assert im.size == (1080, 1920)
+        mid, low = im.getpixel((540, 960)), im.getpixel((540, 1850))
+        assert mid[1] > 150 and mid[0] < 80  # the picture, in the middle
+        assert low[1] < 150  # landscape: the blurred, darker fill below it, and no band without text
+    assert client.get("/api/ui/status").json()["notification"]["showing"]["picture"] is True
+    clock.advance(20)
+    assert client.get("/api/frame/state").json()["item"]["id"] == art
+
+
+def test_a_picture_with_a_caption_and_bad_pictures(env):
+    client, _ = env
+    ok = client.post("/api/notify", json={"picture": _png((200, 0, 0)), "title": "Door"}, headers=KEY)
+    assert ok.status_code == 200
+    assert client.post("/api/notify", json={"picture": "bm90IGEgcGljdHVyZQ=="}, headers=KEY).status_code == 422
+    assert client.post("/api/notify", json={"picture": "%%%"}, headers=KEY).status_code == 422
+    assert client.post("/api/notify", json={"title": "only a title"}, headers=KEY).status_code == 422

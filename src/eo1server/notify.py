@@ -33,6 +33,7 @@ class Note:
     tag: str = ""  # set by the sender to replace or clear it later; otherwise one is made up
     posted_at: float = 0.0
     shown_at: float | None = None
+    picture: bytes | None = None  # shown instead of the art (a doorbell snapshot)
     serial: int = field(default_factory=lambda: next(_counter))
 
     @property
@@ -43,6 +44,7 @@ class Note:
     def look(self) -> str:
         """Names its picture: changes when its text does."""
         h = hashlib.sha256(f"{self.serial}\0{self.title}\0{self.message}".encode())
+        h.update(self.picture or b"")
         return h.hexdigest()[:20]
 
 
@@ -54,7 +56,14 @@ class Notes:
         self._waiting: list[Note] = []
 
     def post(
-        self, message: str, *, title: str = "", seconds: float = DEFAULT_SECONDS, urgent: bool = False, tag: str = ""
+        self,
+        message: str,
+        *,
+        title: str = "",
+        seconds: float = DEFAULT_SECONDS,
+        urgent: bool = False,
+        tag: str = "",
+        picture: bytes | None = None,
     ) -> tuple[Note, int]:
         """Queues a notification; (it, its place: 0 = showing now or replacing the one showing, 1 = next, ...).
         One with the tag of a queued or showing one replaces it in place (a showing one keeps its time)."""
@@ -62,7 +71,7 @@ class Notes:
         with self._lock:
             self._expire()
             now = self._clock()
-            note = Note(message, title, seconds, urgent, tag or f"n{next(_counter)}", now)
+            note = Note(message, title, seconds, urgent, tag or f"n{next(_counter)}", now, picture=picture)
             if self._showing and self._showing.tag == note.tag:
                 note.shown_at = self._showing.shown_at
                 self._showing = note

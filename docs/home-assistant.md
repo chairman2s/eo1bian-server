@@ -39,6 +39,10 @@ the server's keep working.
 `eo1bian.show_notification`: `message`, and optionally `title`, `seconds` (5 to 3600), `urgent`, `tag`. See
 [notifications.md](notifications.md) for how they behave.
 
+`eo1bian.show_picture`: a picture on the frame for a while, then the art comes back. The picture comes from a
+camera or image entity (`entity_id`: its picture right now) or a `url`. Optionally `title` and `message` (a
+band over it), `seconds`, `urgent`, `tag`. It goes through the same queue as notifications.
+
 `eo1bian.clear_notification`: `tag`, or nothing for all.
 
 ```yaml
@@ -62,6 +66,22 @@ the server's keep working.
     - action: eo1bian.clear_notification
       data:
         tag: washer
+```
+
+```yaml
+# The doorbell: the camera's picture on the frame for 45 s, waking a dark screen
+- triggers:
+    - trigger: state
+      entity_id: binary_sensor.doorbell
+      to: "on"
+  actions:
+    - action: eo1bian.show_picture
+      data:
+        entity_id: camera.front_door
+        title: Someone is at the door
+        seconds: 45
+        urgent: true
+        tag: doorbell
 ```
 
 ## Tests

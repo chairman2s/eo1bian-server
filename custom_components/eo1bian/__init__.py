@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+
+import aiohttp
 import voluptuous as vol
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -29,6 +32,8 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 SERVICE_NOTIFY = "show_notification"
 SERVICE_CLEAR = "clear_notification"
+SERVICE_PICTURE = "show_picture"
+MAX_PICTURE_BYTES = 10 * 1024 * 1024
 ATTR_ENTRY = "config_entry_id"
 
 NOTIFY_SCHEMA = vol.Schema(
@@ -36,6 +41,18 @@ NOTIFY_SCHEMA = vol.Schema(
         vol.Optional(ATTR_ENTRY): cv.string,
         vol.Required("message"): vol.All(cv.string, vol.Length(min=1, max=1000)),
         vol.Optional("title"): vol.All(cv.string, vol.Length(max=200)),
+        vol.Optional("seconds"): vol.All(vol.Coerce(float), vol.Range(min=5, max=3600)),
+        vol.Optional("urgent"): cv.boolean,
+        vol.Optional("tag"): vol.All(cv.string, vol.Length(max=100)),
+    }
+)
+PICTURE_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_ENTRY): cv.string,
+        vol.Exclusive("entity_id", "source"): cv.entity_domain(["camera", "image"]),
+        vol.Exclusive("url", "source"): vol.All(cv.url, vol.Match(r"^https?://")),
+        vol.Optional("title"): vol.All(cv.string, vol.Length(max=200)),
+        vol.Optional("message"): vol.All(cv.string, vol.Length(max=1000)),
         vol.Optional("seconds"): vol.All(vol.Coerce(float), vol.Range(min=5, max=3600)),
         vol.Optional("urgent"): cv.boolean,
         vol.Optional("tag"): vol.All(cv.string, vol.Length(max=100)),
@@ -66,9 +83,45 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except Eo1Error as e:
             raise HomeAssistantError(str(e)) from e
 
+    async def picture(call: ServiceCall) -> None:
+        data = await _picture(hass, call)
+        fields = {k: v for k, v in call.data.items() if k not in (ATTR_ENTRY, "entity_id", "url", "message")}
+        try:
+            await (await _server(call)).notify(
+                call.data.get("message", ""), picture=base64.b64encode(data).decode(), **fields
+            )
+        except Eo1Error as e:
+            raise HomeAssistantError(str(e)) from e
+
     hass.services.async_register(DOMAIN, SERVICE_NOTIFY, show, schema=NOTIFY_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_PICTURE, picture, schema=PICTURE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_CLEAR, clear, schema=CLEAR_SCHEMA)
     return True
+
+
+async def _picture(hass: HomeAssistant, call: ServiceCall) -> bytes:
+    """The picture to show: a camera's snapshot, an image entity's picture, or one fetched from a URL."""
+    if entity_id := call.data.get("entity_id"):
+        try:
+            if entity_id.startswith("camera."):
+                from homeassistant.components.camera import async_get_image as get
+            else:
+                from homeassistant.components.image import async_get_image as get
+            content = (await get(hass, entity_id)).content
+        except HomeAssistantError as e:
+            raise HomeAssistantError(f"no picture from {entity_id}: {e}") from e
+    elif url := call.data.get("url"):
+        try:
+            async with async_get_clientsession(hass).get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
+                r.raise_for_status()
+                content = await r.content.read(MAX_PICTURE_BYTES + 1)
+        except (aiohttp.ClientError, TimeoutError) as e:
+            raise HomeAssistantError(f"cannot fetch {url}: {e}") from e
+    else:
+        raise ServiceValidationError("give a camera or image entity, or a url")
+    if len(content) > MAX_PICTURE_BYTES:
+        raise ServiceValidationError("the picture is larger than 10 MB")
+    return content
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: Eo1ConfigEntry) -> bool:

@@ -136,6 +136,44 @@
           "description": "Only needed with more than one EO1."
         }
       }
+    },
+    "show_picture": {
+      "name": "Show a picture",
+      "description": "Shows a picture on the EO1 for a while (a camera snapshot, an image entity or a URL), then the art comes back. It waits while the screen sleeps.",
+      "fields": {
+        "entity_id": {
+          "name": "Camera or image",
+          "description": "Its picture right now."
+        },
+        "url": {
+          "name": "URL",
+          "description": "Or a picture from the web (JPEG or PNG, up to 10 MB)."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Optional: a band with a title over the picture."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Optional: text in the band."
+        },
+        "seconds": {
+          "name": "Seconds",
+          "description": "How long it shows."
+        },
+        "urgent": {
+          "name": "Urgent",
+          "description": "Ahead of the others that wait; wakes a dark screen."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "To update or clear it later."
+        },
+        "config_entry_id": {
+          "name": "Frame",
+          "description": "Only needed with more than one EO1."
+        }
+      }
     }
   }
 }

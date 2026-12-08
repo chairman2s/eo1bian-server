@@ -195,7 +195,7 @@ class Player:
             if cur and cur[1].rendition:
                 r = cur[1].rendition
                 art = self.config.cache_dir / (r.poster if r.kind is Kind.VIDEO and r.poster else r.file)
-            data = notecard.card(art, note.title, note.message)
+            data = notecard.card(art, note.title, note.message, note.picture)
             path.parent.mkdir(parents=True, exist_ok=True)
             for old in path.parent.glob("*.jpg"):  # earlier cards: the frame has long fetched them
                 if self._clock() - old.stat().st_mtime > 600:
@@ -344,7 +344,14 @@ class Player:
             "scan": {"last_at": self.catalog.last_scan_at, "running": self.catalog.scanning},
             "frame": _frame_info(self._frame),
             "notification": {
-                "showing": {"title": note.title, "message": note.message, "ends_at": note.ends_at} if note else None,
+                "showing": {
+                    "title": note.title,
+                    "message": note.message,
+                    "picture": note.picture is not None,
+                    "ends_at": note.ends_at,
+                }
+                if note
+                else None,
                 "waiting": waiting,
             },
             "server_time": self._clock(),

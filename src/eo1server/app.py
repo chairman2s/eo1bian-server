@@ -3,7 +3,9 @@ renditions themselves."""
 
 from __future__ import annotations
 
+import base64
 import hmac
+import io
 import json
 import logging
 import re
@@ -14,7 +16,8 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
-from pydantic import BaseModel, Field
+from PIL import Image
+from pydantic import BaseModel, Field, model_validator
 
 from . import frame_agent, notify
 from .catalog import Catalog
@@ -32,12 +35,33 @@ class AlbumSwitch(BaseModel):
     enabled: bool
 
 
+MAX_PICTURE_BYTES = 10 * 1024 * 1024
+
+
 class NotificationPost(BaseModel):
-    message: str = Field(min_length=1, max_length=1000)
+    message: str = Field("", max_length=1000)
     title: str = Field("", max_length=200)
     seconds: float = Field(notify.DEFAULT_SECONDS, ge=notify.MIN_SECONDS, le=notify.MAX_SECONDS)
     urgent: bool = False
     tag: str = Field("", max_length=100)
+    picture: str | None = Field(None, max_length=MAX_PICTURE_BYTES * 4 // 3 + 4, description="JPEG/PNG, base64")
+
+    @model_validator(mode="after")
+    def _something_to_show(self) -> NotificationPost:
+        if not self.message.strip() and not self.picture:
+            raise ValueError("a message, a picture, or both")
+        return self
+
+    def picture_bytes(self) -> bytes | None:
+        if not self.picture:
+            return None
+        try:
+            data = base64.b64decode(self.picture, validate=True)
+            with Image.open(io.BytesIO(data)) as im:
+                im.verify()
+        except Exception:
+            raise HTTPException(422, "picture: not a picture (JPEG or PNG, base64)") from None
+        return data
 
 
 class Settings(BaseModel):
@@ -132,7 +156,12 @@ def create_app(
     def notify_post(body: NotificationPost) -> Response:
         try:
             note, place = player.notes.post(
-                body.message, title=body.title, seconds=body.seconds, urgent=body.urgent, tag=body.tag
+                body.message,
+                title=body.title,
+                seconds=body.seconds,
+                urgent=body.urgent,
+                tag=body.tag,
+                picture=body.picture_bytes(),
             )
         except notify.QueueFull:
             raise HTTPException(429, f"{notify.MAX_WAITING} notifications are waiting already") from None

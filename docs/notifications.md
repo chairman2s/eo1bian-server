@@ -38,7 +38,9 @@ ssh eo1@192.168.1.41 'sudo sed -n "s/^token=//p" /etc/eo1/eo1.conf'
   any ahead of it) needs. Then the frame goes dark again if it still should be: switched off by hand, or inside
   a sleep window. A window that ended meanwhile leaves it on, and a hand on the screen in between wins. It is
   not an "off by hand", so the next scheduled morning comes as usual.
-- **Not yet:** pictures in notifications (a doorbell snapshot).
+- **Pictures.** A notification can carry a picture (a doorbell snapshot): it is shown instead of the art,
+  fitted like the art (a landscape picture gets a blurred fill above and below), with the band only when there
+  is a title or a message.
 
 ## API
 
@@ -52,11 +54,12 @@ Every call needs `Authorization: Bearer <NOTIFY_KEY>`.
 
 | Field | | |
 |---|---|---|
-| `message` | required | 1 to 1000 characters. It is cut with … when it does not fit the band. |
+| `message` | required without a picture | Up to 1000 characters. It is cut with … when it does not fit the band. |
 | `title` | optional | Up to 200 characters; at most two lines on the frame. |
 | `seconds` | `60` | How long it shows: 5 to 3600. |
 | `urgent` | `false` | Ahead of the others in the queue, and wakes a dark screen. |
 | `tag` | made up | Up to 100 characters, to replace or clear it later. |
+| `picture` | none | A JPEG or PNG, base64, up to 10 MB: shown instead of the art. |
 
 Answers `{"tag": "door", "place": 1}`: `place` 0 means it replaced the one showing; 1 is next in line.
 

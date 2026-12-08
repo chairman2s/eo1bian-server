@@ -163,3 +163,22 @@ def test_a_trailing_newline_is_not_a_picture_path():
     from custom_components.eo1bian.api import media_url
 
     assert media_url(SERVER, "/media/img/0123456789abcdef0123.jpg\n") is None
+
+
+async def test_show_picture_from_a_camera_and_a_url(hass: HomeAssistant, entry, aioclient_mock):
+    import base64
+
+    from homeassistant.components.camera import Image as CamImage
+
+    aioclient_mock.post(f"{SERVER}/api/notify", json={"tag": "door", "place": 1})
+    aioclient_mock.get("https://pics.example/door.jpg", content=b"JPEGDATA")
+    with patch("homeassistant.components.camera.async_get_image", return_value=CamImage("image/jpeg", b"SNAP")):
+        await hass.services.async_call(
+            DOMAIN, "show_picture", {"entity_id": "camera.front_door", "seconds": 20, "tag": "door"}, blocking=True
+        )
+    await hass.services.async_call(
+        DOMAIN, "show_picture", {"url": "https://pics.example/door.jpg", "title": "Door"}, blocking=True
+    )
+    posts = [c[2] for c in aioclient_mock.mock_calls if c[0] == "POST" and str(c[1]).endswith("/api/notify")]
+    assert posts[0] == {"message": "", "picture": base64.b64encode(b"SNAP").decode(), "seconds": 20.0, "tag": "door"}
+    assert posts[1]["picture"] == base64.b64encode(b"JPEGDATA").decode() and posts[1]["title"] == "Door"

@@ -30,6 +30,48 @@ show_notification:
       selector:
         config_entry:
           integration: eo1bian
+show_picture:
+  fields:
+    entity_id:
+      example: camera.front_door
+      selector:
+        entity:
+          domain:
+            - camera
+            - image
+    url:
+      example: https://example.com/picture.jpg
+      selector:
+        text:
+          type: url
+    title:
+      example: Front door
+      selector:
+        text:
+    message:
+      selector:
+        text:
+          multiline: true
+    seconds:
+      default: 60
+      selector:
+        number:
+          min: 5
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    urgent:
+      default: false
+      selector:
+        boolean:
+    tag:
+      example: doorbell
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: eo1bian
 clear_notification:
   fields:
     tag:

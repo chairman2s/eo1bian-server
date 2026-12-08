@@ -1,7 +1,9 @@
 """The picture the frame shows for a notification: the art on screen, with a dark band over its bottom third that
 holds the title and the message.
 
-    card(art: Path | None, title: str, message: str) -> bytes      a 1080×1920 JPEG, upright
+    card(art: Path | None, title: str, message: str, picture: bytes | None = None) -> bytes
+        a 1080×1920 JPEG, upright. With a picture (a doorbell snapshot) that is shown instead of the art, fitted
+        the same way; the band is drawn only when there is a title or a message.
 """
 
 from __future__ import annotations
@@ -10,7 +12,7 @@ import io
 from functools import cache
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from .render import H, W
 
@@ -42,15 +44,16 @@ def _font(size: int, bold: bool) -> ImageFont.FreeTypeFont | ImageFont.ImageFont
     return ImageFont.load_default(size)
 
 
-def _background(art: Path | None) -> Image.Image:
-    """The art as the frame shows it: fitted, with its edges filled by a blurred, darker copy of itself."""
+def _background(art: Path | bytes | None) -> Image.Image:
+    """The art (or a notification's picture) as the frame shows it: fitted, with its edges filled by a blurred,
+    darker copy of itself."""
     canvas = Image.new("RGB", (W, H), (0, 0, 0))
     if art is None:
         return canvas
     try:
-        with Image.open(art) as im:
-            im = im.convert("RGB")
-    except OSError:
+        with Image.open(io.BytesIO(art) if isinstance(art, bytes) else art) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+    except (OSError, ValueError, Image.DecompressionBombError):
         return canvas
     scale = max(W / im.width, H / im.height)
     fill = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))), Image.Resampling.BILINEAR)
@@ -95,8 +98,12 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font, width: int, max_lines: int
     return lines
 
 
-def card(art: Path | None, title: str, message: str) -> bytes:
-    im = _background(art)
+def card(art: Path | None, title: str, message: str, picture: bytes | None = None) -> bytes:
+    im = _background(picture if picture is not None else art)
+    if not (title.strip() or message.strip()):
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=90, subsampling=0)
+        return out.getvalue()
     band = Image.new("L", (W, BAND), 0)
     shade = ImageDraw.Draw(band)
     fade = 90  # the band's top edge fades in, so it sits on the art instead of cutting it

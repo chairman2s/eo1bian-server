@@ -238,7 +238,8 @@ Built in this order; each is useful on its own.
 - While the screen sleeps, a notification waits, unless it is urgent: an urgent one wakes the screen
   through the frame's agent and puts it back to sleep after.
 - Posting needs a shared key (an environment variable), so only HA can post.
-- Pictures in notifications (a doorbell snapshot) come later.
+- Pictures in notifications (a doorbell snapshot): built 2026-12-09, `picture` on the notification and
+  `eo1bian.show_picture` in Home Assistant.
 - It reaches the frame within one poll (10 s).
 
 ### 3. Home Assistant integration (built 2026-12-08; see [home-assistant.md](home-assistant.md))
