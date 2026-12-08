@@ -12,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from .api import Eo1Error, Frame, Server
 from .const import CONF_FRAME, CONF_FRAME_TOKEN, CONF_NOTIFY_KEY, CONF_SERVER, DOMAIN
@@ -33,6 +34,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 SERVICE_NOTIFY = "show_notification"
 SERVICE_CLEAR = "clear_notification"
 SERVICE_PICTURE = "show_picture"
+SERVICE_WEATHER = "show_weather"
 MAX_PICTURE_BYTES = 10 * 1024 * 1024
 ATTR_ENTRY = "config_entry_id"
 
@@ -53,6 +55,16 @@ PICTURE_SCHEMA = vol.Schema(
         vol.Exclusive("url", "source"): vol.All(cv.url, vol.Match(r"^https?://")),
         vol.Optional("title"): vol.All(cv.string, vol.Length(max=200)),
         vol.Optional("message"): vol.All(cv.string, vol.Length(max=1000)),
+        vol.Optional("seconds"): vol.All(vol.Coerce(float), vol.Range(min=5, max=3600)),
+        vol.Optional("urgent"): cv.boolean,
+        vol.Optional("tag"): vol.All(cv.string, vol.Length(max=100)),
+    }
+)
+WEATHER_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_ENTRY): cv.string,
+        vol.Required("entity_id"): cv.entity_domain("weather"),
+        vol.Optional("location"): vol.All(cv.string, vol.Length(max=60)),
         vol.Optional("seconds"): vol.All(vol.Coerce(float), vol.Range(min=5, max=3600)),
         vol.Optional("urgent"): cv.boolean,
         vol.Optional("tag"): vol.All(cv.string, vol.Length(max=100)),
@@ -94,7 +106,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise HomeAssistantError(str(e)) from e
 
     hass.services.async_register(DOMAIN, SERVICE_NOTIFY, show, schema=NOTIFY_SCHEMA)
+
+    async def weather(call: ServiceCall) -> None:
+        payload = await _weather(hass, call)
+        try:
+            await (await _server(call)).weather(payload)
+        except Eo1Error as e:
+            raise HomeAssistantError(str(e)) from e
+
     hass.services.async_register(DOMAIN, SERVICE_PICTURE, picture, schema=PICTURE_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_WEATHER, weather, schema=WEATHER_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_CLEAR, clear, schema=CLEAR_SCHEMA)
     return True
 
@@ -122,6 +143,77 @@ async def _picture(hass: HomeAssistant, call: ServiceCall) -> bytes:
     if len(content) > MAX_PICTURE_BYTES:
         raise ServiceValidationError("the picture is larger than 10 MB")
     return content
+
+
+async def _forecast(hass: HomeAssistant, entity_id: str, kind: str) -> list[dict]:
+    """The weather entity's forecast of this kind; empty when it has none."""
+    try:
+        r = await hass.services.async_call(
+            "weather", "get_forecasts", {"entity_id": entity_id, "type": kind}, blocking=True, return_response=True
+        )
+    except HomeAssistantError:
+        return []
+    return list(((r or {}).get(entity_id) or {}).get("forecast") or [])
+
+
+def _local(value: str | None) -> str | None:
+    t = dt_util.parse_datetime(value) if value else None
+    return dt_util.as_local(t).isoformat() if t else None
+
+
+def _num(value) -> float | None:
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+async def _weather(hass: HomeAssistant, call: ServiceCall) -> dict:
+    """The numbers for the server's weather picture, from a weather entity and its forecasts."""
+    entity_id = call.data["entity_id"]
+    state = hass.states.get(entity_id)
+    if state is None or state.state in ("unavailable", "unknown"):
+        raise ServiceValidationError(f"{entity_id} has no weather right now")
+    a = state.attributes
+    now = dt_util.now()
+    sun = hass.states.get("sun.sun")
+    daytime = sun.state == "above_horizon" if sun else 7 <= now.hour < 19
+
+    wind, wind_unit = _num(a.get("wind_speed")), a.get("wind_speed_unit") or "m/s"
+    if wind is not None and wind_unit == "km/h":  # m/s, as Norwegian forecasts give it
+        wind, wind_unit = wind / 3.6, "m/s"
+
+    hours = []
+    for f in await _forecast(hass, entity_id, "hourly"):
+        t, temp = _local(f.get("datetime")), _num(f.get("temperature"))
+        if t and temp is not None and t > now.isoformat()[:13]:
+            hours.append({"time": t, "condition": f.get("condition") or state.state, "temperature": temp,
+                          "precipitation": _num(f.get("precipitation")), "daytime": f.get("is_daytime")})  # fmt: skip
+    days = []
+    for f in await _forecast(hass, entity_id, "daily"):
+        t, high = _local(f.get("datetime")), _num(f.get("temperature"))
+        if t and high is not None:
+            days.append({"time": t, "condition": f.get("condition") or "cloudy", "high": high,
+                         "low": _num(f.get("templow")), "precipitation": _num(f.get("precipitation"))})  # fmt: skip
+    today = next((d for d in days if d["time"][:10] == now.date().isoformat()), None)
+
+    payload = {
+        "condition": state.state,
+        "temperature": _num(a.get("temperature")) or 0.0,
+        "now": now.isoformat(),
+        "location": call.data.get("location", hass.config.location_name or ""),
+        "daytime": daytime,
+        "high": today["high"] if today else None,
+        "low": today["low"] if today else None,
+        "wind_speed": wind,
+        "wind_unit": wind_unit,
+        "hours": hours[:8],
+        "days": days[:5],
+    }
+    for k in ("seconds", "urgent", "tag"):
+        if k in call.data:
+            payload[k] = call.data[k]
+    return payload
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: Eo1ConfigEntry) -> bool:

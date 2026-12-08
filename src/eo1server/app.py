@@ -11,6 +11,7 @@ import logging
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from importlib.resources import files
 from typing import Any
 
@@ -19,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from PIL import Image
 from pydantic import BaseModel, Field, model_validator
 
-from . import frame_agent, notify
+from . import frame_agent, notify, weathercard
 from .catalog import Catalog
 from .config import Config
 from .player import MAX_DISPLAY, MAX_TRANSITION, MIN_DISPLAY, MIN_TRANSITION, Player, UnknownAlbum
@@ -62,6 +63,56 @@ class NotificationPost(BaseModel):
         except Exception:
             raise HTTPException(422, "picture: not a picture (JPEG or PNG, base64)") from None
         return data
+
+
+class WeatherHour(BaseModel):
+    time: datetime
+    condition: str = Field(max_length=40)
+    temperature: float
+    precipitation: float | None = None
+    daytime: bool | None = None
+
+
+class WeatherDay(BaseModel):
+    time: datetime
+    condition: str = Field(max_length=40)
+    high: float
+    low: float | None = None
+    precipitation: float | None = None
+
+
+class WeatherPost(BaseModel):
+    """docs/notifications.md: the numbers for the weather picture. Times in local time, with their offset."""
+
+    condition: str = Field(max_length=40)
+    temperature: float
+    now: datetime
+    location: str = Field("", max_length=60)
+    daytime: bool = True
+    high: float | None = None
+    low: float | None = None
+    wind_speed: float | None = None
+    wind_unit: str = Field("m/s", max_length=10)
+    hours: list[WeatherHour] = Field(default_factory=list, max_length=48)
+    days: list[WeatherDay] = Field(default_factory=list, max_length=14)
+    seconds: float = Field(120.0, ge=notify.MIN_SECONDS, le=notify.MAX_SECONDS)
+    urgent: bool = False
+    tag: str = Field("weather", max_length=100)
+
+    def weather(self) -> weathercard.Weather:
+        return weathercard.Weather(
+            condition=self.condition,
+            temperature=self.temperature,
+            now=self.now,
+            location=self.location,
+            daytime=self.daytime,
+            high=self.high,
+            low=self.low,
+            wind_speed=self.wind_speed,
+            wind_unit=self.wind_unit,
+            hours=[weathercard.Hour(**h.model_dump()) for h in self.hours],
+            days=[weathercard.Day(**d.model_dump()) for d in self.days],
+        )
 
 
 class Settings(BaseModel):
@@ -154,19 +205,28 @@ def create_app(
 
     @app.post("/api/notify", dependencies=[Depends(notify_key)])
     def notify_post(body: NotificationPost) -> Response:
+        return queue(
+            body.message,
+            title=body.title,
+            seconds=body.seconds,
+            urgent=body.urgent,
+            tag=body.tag,
+            picture=body.picture_bytes(),
+        )
+
+    @app.post("/api/weather", dependencies=[Depends(notify_key)])
+    def weather_post(body: WeatherPost) -> Response:
+        """The weather picture (weathercard.py) from Home Assistant's numbers, shown like a notification."""
+        picture = weathercard.card(body.weather())
+        return queue("", seconds=body.seconds, urgent=body.urgent, tag=body.tag, picture=picture)
+
+    def queue(message: str, *, urgent: bool, **fields: Any) -> Response:
         try:
-            note, place = player.notes.post(
-                body.message,
-                title=body.title,
-                seconds=body.seconds,
-                urgent=body.urgent,
-                tag=body.tag,
-                picture=body.picture_bytes(),
-            )
+            note, place = player.notes.post(message, urgent=urgent, **fields)
         except notify.QueueFull:
             raise HTTPException(429, f"{notify.MAX_WAITING} notifications are waiting already") from None
         player.note_changed()
-        if body.urgent:
+        if urgent:
             wake_frame(player.notes.seconds_until_done(note.tag) + 10)  # + the moment the frame takes to wake
         else:
             poke_frame()

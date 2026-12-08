@@ -232,3 +232,46 @@ def test_a_picture_with_a_caption_and_bad_pictures(env):
     assert client.post("/api/notify", json={"picture": "bm90IGEgcGljdHVyZQ=="}, headers=KEY).status_code == 422
     assert client.post("/api/notify", json={"picture": "%%%"}, headers=KEY).status_code == 422
     assert client.post("/api/notify", json={"title": "only a title"}, headers=KEY).status_code == 422
+
+
+WEATHER = {
+    "condition": "partlycloudy",
+    "temperature": -2.6,
+    "now": "2026-12-09T13:20:00+01:00",
+    "location": "Hjemme",
+    "high": 3,
+    "low": -4,
+    "wind_speed": 4.2,
+    "hours": [{"time": f"2026-12-09T{14 + i}:00:00+01:00", "condition": "rainy", "temperature": 1 - i,
+               "precipitation": 0.4} for i in range(8)],
+    "days": [{"time": f"2026-12-{9 + i:02d}T12:00:00+01:00", "condition": c, "high": 3 - i, "low": -4 - i}
+             for i, c in enumerate(["partlycloudy", "rainy", "snowy", "sunny", "fog"])],
+    "seconds": 30,
+}  # fmt: skip
+
+
+def test_the_weather_picture(env, tmp_path):
+    client, clock = env
+    art = client.get("/api/frame/state").json()["item"]["id"]
+    r = client.post("/api/weather", json=WEATHER, headers=KEY)
+    assert r.status_code == 200 and r.json()["tag"] == "weather"
+    st = client.get("/api/frame/state").json()
+    assert st["item"]["id"].startswith("note-") and st["remaining_ms"] == 30_000
+    (tmp_path / "w.jpg").write_bytes(client.get(st["item"]["url"]).content)
+    with Image.open(tmp_path / "w.jpg") as im:
+        assert im.size == (1080, 1920)
+    again = client.post("/api/weather", json={**WEATHER, "temperature": 5}, headers=KEY).json()
+    assert again["place"] == 0  # the same tag: the one showing is brought up to date
+    clock.advance(30)
+    assert client.get("/api/frame/state").json()["item"]["id"] == art
+    assert client.post("/api/weather", json=WEATHER).status_code == 401
+
+
+def test_weather_with_little_data_and_odd_conditions():
+    from datetime import datetime
+
+    from eo1server import weathercard
+
+    now = datetime(2026, 12, 9, 22, 0)
+    for c in [*weathercard.CONDITIONS, "something-new"]:
+        assert weathercard.card(weathercard.Weather(c, 0.4, now, daytime=False))

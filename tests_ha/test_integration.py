@@ -2,6 +2,7 @@
 
 Run: a venv with pytest-homeassistant-custom-component, then `pytest tests_ha` from the repo root."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -182,3 +183,31 @@ async def test_show_picture_from_a_camera_and_a_url(hass: HomeAssistant, entry, 
     posts = [c[2] for c in aioclient_mock.mock_calls if c[0] == "POST" and str(c[1]).endswith("/api/notify")]
     assert posts[0] == {"message": "", "picture": base64.b64encode(b"SNAP").decode(), "seconds": 20.0, "tag": "door"}
     assert posts[1]["picture"] == base64.b64encode(b"JPEGDATA").decode() and posts[1]["title"] == "Door"
+
+
+async def test_show_weather_collects_the_numbers(hass: HomeAssistant, entry, aioclient_mock):
+    from homeassistant.core import ServiceResponse, SupportsResponse
+    from homeassistant.util import dt as dt_util
+
+    aioclient_mock.post(f"{SERVER}/api/weather", json={"tag": "weather", "place": 1})
+    hass.states.async_set("weather.home", "rainy", {"temperature": -1.4, "wind_speed": 18.0, "wind_speed_unit": "km/h"})
+    hass.states.async_set("sun.sun", "below_horizon")
+    now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+
+    async def forecasts(call) -> ServiceResponse:
+        if call.data["type"] == "hourly":
+            fc = [{"datetime": (now + timedelta(hours=i)).isoformat(), "condition": "snowy", "temperature": -i,
+                   "precipitation": 0.3, "is_daytime": False} for i in range(1, 12)]  # fmt: skip
+        else:
+            fc = [{"datetime": (now + timedelta(days=i)).isoformat(), "condition": "cloudy", "temperature": 2 + i,
+                   "templow": -3} for i in range(7)]  # fmt: skip
+        return {"weather.home": {"forecast": fc}}
+
+    hass.services.async_register("weather", "get_forecasts", forecasts, supports_response=SupportsResponse.ONLY)
+    await hass.services.async_call(DOMAIN, "show_weather", {"entity_id": "weather.home", "seconds": 60}, blocking=True)
+    body = next(c[2] for c in aioclient_mock.mock_calls if str(c[1]).endswith("/api/weather"))
+    assert body["condition"] == "rainy" and body["temperature"] == -1.4 and body["daytime"] is False
+    assert body["wind_speed"] == 5.0 and body["wind_unit"] == "m/s"
+    assert len(body["hours"]) == 8 and body["hours"][0]["condition"] == "snowy" and body["hours"][0]["daytime"] is False
+    assert len(body["days"]) == 5 and body["high"] == 2 and body["low"] == -3
+    assert body["seconds"] == 60

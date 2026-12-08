@@ -102,3 +102,18 @@ data:
 ```
 
 Or from a shell: `curl -H "Authorization: Bearer $KEY" -d '{"message":"hi"}' -H 'Content-Type: application/json' http://192.168.1.13:8090/api/notify`
+
+## The weather picture
+
+`POST /api/weather` (the same key) takes the numbers and draws the picture (`weathercard.py`), then queues it
+like a notification with a picture. Home Assistant's `eo1bian.show_weather` fills it in from a weather entity.
+
+| Field | Default | |
+|---|---|---|
+| `condition`, `temperature`, `now` | required | Home Assistant's condition (`partlycloudy`, `rainy`, ...), °, local time with its offset. |
+| `location` | empty | Shown at the top. |
+| `daytime` | true | Night colours and a moon when false. |
+| `high`, `low`, `wind_speed`, `wind_unit` | none, `m/s` | Today's. |
+| `hours` | empty | Up to 8 shown: `time`, `condition`, `temperature`, `precipitation`, `daytime`. |
+| `days` | empty | Up to 5 shown: `time`, `condition`, `high`, `low`, `precipitation`. |
+| `seconds`, `urgent`, `tag` | 120, false, `weather` | As for notifications. |

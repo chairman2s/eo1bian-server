@@ -174,6 +174,36 @@
           "description": "Only needed with more than one EO1."
         }
       }
+    },
+    "show_weather": {
+      "name": "Show the weather",
+      "description": "A weather picture on the EO1 for a while (now, the next hours and days, in Norwegian), then the art comes back.",
+      "fields": {
+        "entity_id": {
+          "name": "Weather",
+          "description": "The weather entity, with its forecasts."
+        },
+        "location": {
+          "name": "Place",
+          "description": "Shown at the top; the home's name when empty."
+        },
+        "seconds": {
+          "name": "Seconds",
+          "description": "How long it shows."
+        },
+        "urgent": {
+          "name": "Urgent",
+          "description": "Ahead of the others that wait; wakes a dark screen."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "A new one with the same tag replaces it (weather by default)."
+        },
+        "config_entry_id": {
+          "name": "Frame",
+          "description": "Only needed with more than one EO1."
+        }
+      }
     }
   }
 }

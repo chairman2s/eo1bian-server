@@ -43,6 +43,23 @@ the server's keep working.
 camera or image entity (`entity_id`: its picture right now) or a `url`. Optionally `title` and `message` (a
 band over it), `seconds`, `urgent`, `tag`. It goes through the same queue as notifications.
 
+`eo1bian.show_weather`: a weather picture on the frame for a while (120 s by default), drawn by the server in
+Norwegian: now (big), today's high and low, wind, the next 8 hours and the next 5 days, on colours that follow
+the weather and the time of day. It takes a `weather` entity (`entity_id`) and reads its hourly and daily
+forecasts; optionally `location`, `seconds`, `urgent`, `tag` (`weather` by default, so a new one replaces it).
+
+```yaml
+# Every morning at 07:00, the weather for two minutes
+- triggers:
+    - trigger: time
+      at: "07:00:00"
+  actions:
+    - action: eo1bian.show_weather
+      data:
+        entity_id: weather.forecast_home
+        seconds: 120
+```
+
 `eo1bian.clear_notification`: `tag`, or nothing for all.
 
 ```yaml

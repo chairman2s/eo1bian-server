@@ -72,6 +72,9 @@ class Server:
         body = {"message": message, **{k: v for k, v in fields.items() if v is not None}}
         return await self._call("POST", "/api/notify", body, auth=True)
 
+    async def weather(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._call("POST", "/api/weather", payload, auth=True)
+
     async def clear(self, tag: str | None = None) -> None:
         from urllib.parse import quote
 
