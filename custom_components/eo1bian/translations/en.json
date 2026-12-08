@@ -75,7 +75,7 @@
         "name": "Room light"
       },
       "temperature": {
-        "name": "Temperature"
+        "name": "Processor temperature"
       }
     },
     "switch": {

@@ -23,7 +23,7 @@ Without HACS: copy `custom_components/eo1bian` into Home Assistant's `config/cus
 | `light.eo1_frame_screen` | frame | The screen on/off and its brightness. The same as the frame's own button: off stays off past the next scheduled morning, until it is switched on again |
 | `switch.eo1_frame_automatic_brightness` | frame | Follow the room light |
 | `camera.eo1_frame_screen` | frame | A screenshot: what the screen shows now, notifications included |
-| `sensor.eo1_frame_room_light`, `..._temperature` | frame | Light sensor (lx), the frame's temperature |
+| `sensor.eo1_frame_room_light`, `..._processor_temperature` | frame | Light in the room (lx); the frame's processor temperature, not the room's (75 to 85 °C is normal while it plays) |
 | `sensor.eo1_frame_now_showing` | server | The title on screen; attributes: album, kind, picture URL, seconds left, next title and album, the notification showing |
 | `image.eo1_frame_now_showing` | server | The art on screen, as the server sends it |
 | `button.eo1_frame_next`, `..._previous` | server | Next/previous item (dismisses a notification on screen) |

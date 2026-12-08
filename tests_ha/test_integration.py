@@ -58,7 +58,7 @@ async def test_entities(hass: HomeAssistant, entry):
     assert s.get("switch.eo1_frame_album_christmas").state == "on"
     assert s.get("switch.eo1_frame_album_own").state == "off"
     assert s.get("number.eo1_frame_display_time").state == "15.0"
-    assert s.get("sensor.eo1_frame_temperature").state == "79.6"
+    assert s.get("sensor.eo1_frame_processor_temperature").state == "79.6"
     assert s.get("image.eo1_frame_now_showing") is not None
     assert s.get("camera.eo1_frame_screen") is not None
     assert s.get("notify.eo1_frame_notification") is not None
