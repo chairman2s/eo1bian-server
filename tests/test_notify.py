@@ -172,3 +172,27 @@ def test_clearing_by_tag(env):
     assert client.delete("/api/notify/door", headers=KEY).json() == {"cleared": 1}
     assert not client.get("/api/frame/state").json()["item"]["id"].startswith("note-")
     assert client.delete("/api/notify/door", headers=KEY).json() == {"cleared": 0}
+
+
+def test_seconds_until_done_counts_what_is_ahead():
+    clock = Clock()
+    notes = Notes(clock)
+    notes.post("a", seconds=60)
+    notes.showing(start=True)
+    clock.advance(20)
+    notes.post("b", seconds=30)
+    notes.post("door", seconds=45, urgent=True, tag="door")
+    assert notes.seconds_until_done("door") == 40 + 45  # ahead of b, behind the one showing
+
+
+def test_an_urgent_notification_wakes_the_frame(tmp_path, monkeypatch):
+    from eo1server import frame_agent
+
+    sent = []
+    monkeypatch.setattr(frame_agent, "send_later", lambda *a, **kw: sent.append((a, kw)))
+    config = make_config(tmp_path, notify_key="s3cret", frame_token="tok", frame_address="192.168.1.41")
+    with TestClient(create_app(config, background=False)) as client:
+        client.post("/api/notify", json={"message": "door", "seconds": 30, "urgent": True}, headers=KEY)
+        client.post("/api/notify", json={"message": "not urgent"}, headers=KEY)
+    # the urgent one: lit for its 30 s and the 10 s it takes; the other: no poke, the frame has not polled
+    assert sent == [(("192.168.1.41", "tok", "wake"), {"seconds": "40"})]

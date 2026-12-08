@@ -121,6 +121,13 @@ def create_app(
         if config.frame_token and config.frame_address and player.frame_seen() == config.frame_address:
             frame_agent.send_later(config.frame_address, config.frame_token, "poll")
 
+    def wake_frame(seconds: float) -> None:
+        """An urgent one: the frame lights a dark screen for this long, then lets it go dark again if it should
+        (frame/build.py's agent patch); a frame that is on just looks at once. A dark frame does not poll, so
+        this goes to FRAME_ADDRESS whether or not the frame polled lately."""
+        if config.frame_token and config.frame_address:
+            frame_agent.send_later(config.frame_address, config.frame_token, "wake", seconds=str(round(seconds)))
+
     @app.post("/api/notify", dependencies=[Depends(notify_key)])
     def notify_post(body: NotificationPost) -> Response:
         try:
@@ -130,7 +137,10 @@ def create_app(
         except notify.QueueFull:
             raise HTTPException(429, f"{notify.MAX_WAITING} notifications are waiting already") from None
         player.note_changed()
-        poke_frame()
+        if body.urgent:
+            wake_frame(player.notes.seconds_until_done(note.tag) + 10)  # + the moment the frame takes to wake
+        else:
+            poke_frame()
         return _json({"tag": note.tag, "place": place})
 
     @app.delete("/api/notify", dependencies=[Depends(notify_key)])

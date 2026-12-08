@@ -154,3 +154,9 @@ def test_only_the_servers_own_picture_paths_are_fetched():
     assert media_url(SERVER, "/media/img/0123456789abcdef0123.jpg") == SERVER + "/media/img/0123456789abcdef0123.jpg"
     for bad in ("@evil.example/x.jpg", "//evil.example/x.jpg", "/media/../etc/passwd", "http://x/y.jpg", None, 3):
         assert media_url(SERVER, bad) is None
+
+
+def test_a_trailing_newline_is_not_a_picture_path():
+    from custom_components.eo1bian.api import media_url
+
+    assert media_url(SERVER, "/media/img/0123456789abcdef0123.jpg\n") is None

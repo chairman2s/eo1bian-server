@@ -14,11 +14,11 @@ TIMEOUT = aiohttp.ClientTimeout(total=10)
 
 # what the server's pictures look like (src/eo1server/app.py); anything else is not fetched: "base + url" with a
 # url like "@other.host/x" would go to another host
-MEDIA_PATH = re.compile(r"^/media/(?:img|note)/[0-9a-f]{20}(?:\.poster)?\.jpg$")
+MEDIA_PATH = re.compile(r"/media/(?:img|note)/[0-9a-f]{20}(?:\.poster)?\.jpg")
 
 
 def media_url(base: str, path: object) -> str | None:
-    return base + path if isinstance(path, str) and MEDIA_PATH.match(path) else None
+    return base + path if isinstance(path, str) and MEDIA_PATH.fullmatch(path) else None
 
 
 class Eo1Error(Exception):

@@ -108,6 +108,21 @@ class Notes:
                 self._showing.shown_at = self._clock()
             return self._showing
 
+    def seconds_until_done(self, tag: str) -> float:
+        """How long until the one with this tag has shown, counting the one showing and those ahead of it."""
+        with self._lock:
+            self._expire()
+            total = 0.0
+            if self._showing is not None:
+                total += max(0.0, (self._showing.ends_at or self._clock()) - self._clock())
+                if self._showing.tag == tag:
+                    return total
+            for w in self._waiting:
+                total += w.seconds
+                if w.tag == tag:
+                    break
+            return total
+
     def waiting(self) -> list[Note]:
         with self._lock:
             self._expire()

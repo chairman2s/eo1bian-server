@@ -7,9 +7,11 @@ its own files come as 10-eo1.tar.gz and its updates replace only that. Ours come
   usr/share/eo1/control.html            frame/src/control.html, in the style of the server's web UI
   usr/local/lib/eo1/player-layers.py    eo1bian's own file with docs/upstream/0001 applied (source=auto looks
                                         for the server again); left out when eo1bian already has the fix
+  usr/local/lib/eo1/agent.py            eo1bian's own file with docs/upstream/0002 applied (a "wake" command, so
+                                        an urgent notification can light a sleeping screen); same rule
 
-player-layers.py is taken from the frame's 10-eo1.tar.gz on every build, so after an eo1bian update run this
-again: it stops if the fix no longer applies, rather than putting an old player over a new eo1bian.
+Both are taken from the frame's 10-eo1.tar.gz on every build, so after an eo1bian update run this again: it
+stops if a fix no longer applies, rather than putting an old file over a new eo1bian.
 
   frame/build.py                 build frame/dist/50-local.tar.gz
   frame/build.py --install       build, write it to the boot partition and apply it now (no reboot)
@@ -28,11 +30,19 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-PATCH = ROOT / "docs/upstream/0001-player-layers-recheck-server.patch"
+# (file in eo1bian, our fix, a line that shows eo1bian has it already, the service to restart)
+FIXES = [
+    (
+        "usr/local/lib/eo1/player-layers.py",
+        ROOT / "docs/upstream/0001-player-layers-recheck-server.patch",
+        "SERVER_RECHECK_S",
+        "eo1-player",
+    ),
+    ("usr/local/lib/eo1/agent.py", ROOT / "docs/upstream/0002-agent-wake.patch", "def wake(seconds)", "eo1-agent"),
+]
 DIST = HERE / "dist/50-local.tar.gz"
 ON_STICK = "/media/eo1usb/patches/50-local.tar.gz"
 UPSTREAM_TAR = "/media/eo1usb/patches/10-eo1.tar.gz"
-FIX_MARK = "SERVER_RECHECK_S"
 
 
 def ssh(frame: str, command: str, data: bytes | None = None) -> bytes:
@@ -55,25 +65,23 @@ def control_page(server_ui: str) -> bytes:
     return page.encode()
 
 
-def player(frame: str) -> bytes | None:
-    """eo1bian's player-layers.py from the frame's 10-eo1.tar.gz with the fix applied; None if it has it already."""
-    src = ssh(frame, f"sudo -n tar -xOzf {UPSTREAM_TAR} ./usr/local/lib/eo1/player-layers.py")
-    if FIX_MARK.encode() in src:
-        print("eo1bian already has the server recheck: player-layers.py is left out")
+def fixed(frame: str, path: str, patch: Path, mark: str) -> bytes | None:
+    """eo1bian's file from the frame's 10-eo1.tar.gz with our fix applied; None if it has it already."""
+    name = Path(path).name
+    src = ssh(frame, f"sudo -n tar -xOzf {UPSTREAM_TAR} ./{path}")
+    if mark.encode() in src:
+        print(f"eo1bian already has {patch.name}: {name} is left out")
         return None
     with tempfile.TemporaryDirectory() as d:
-        f = Path(d) / "player-layers.py"
+        f = Path(d) / name
         f.write_bytes(src)
         r = subprocess.run(
-            ["patch", "--quiet", "--no-backup-if-mismatch", str(f), str(PATCH)], capture_output=True, text=True
+            ["patch", "--quiet", "--no-backup-if-mismatch", str(f), str(patch)], capture_output=True, text=True
         )
         if r.returncode:
-            sys.exit(
-                "the server-recheck fix no longer applies to this eo1bian's player-layers.py; update "
-                f"{PATCH.relative_to(ROOT)} first.\n{r.stdout}{r.stderr}"
-            )
+            sys.exit(f"{patch.name} no longer applies to this eo1bian's {name}; update it first.\n{r.stdout}{r.stderr}")
         out = f.read_bytes()
-    compile(out, "player-layers.py", "exec")  # a syntax error must never reach the frame
+    compile(out, name, "exec")  # a syntax error must never reach the frame
     return out
 
 
@@ -101,9 +109,12 @@ def main() -> None:
     a = ap.parse_args()
 
     files = {"usr/share/eo1/control.html": (control_page(a.server_ui), 0o644)}
-    fixed = player(a.frame)
-    if fixed is not None:
-        files["usr/local/lib/eo1/player-layers.py"] = (fixed, 0o755)
+    restart = []
+    for path, patch, mark, service in FIXES:
+        out = fixed(a.frame, path, patch, mark)
+        if out is not None:
+            files[path] = (out, 0o755)
+            restart.append(service)
     data = tarball(files)
     DIST.parent.mkdir(exist_ok=True)
     DIST.write_bytes(data)
@@ -116,8 +127,16 @@ def main() -> None:
     # on the boot partition (survives reboots), then over the running system: the page is read per request,
     # the player needs a restart
     ssh(a.frame, f"sudo -n eo1-stick-write --put {tmp} {ON_STICK} && sudo -n tar -xzf {tmp} -C / && rm -f {tmp}")
-    if fixed is not None:
-        ssh(a.frame, "sudo -n systemctl restart eo1-player")
+    if restart:
+        # A starting agent lights the screen unless it was switched off by hand. At night that would wake the
+        # frame, so when the screen is dark it counts as switched off by hand for the moment of the restart.
+        ssh(
+            a.frame,
+            "m=/run/eo1-manual-off; t=; "
+            "if [ ! -e $m ] && ! grep -qx 0 /sys/class/backlight/*/bl_power; then sudo -n touch $m; t=1; fi; "
+            "sudo -n systemctl restart " + " ".join(restart) + "; "
+            'if [ -n "$t" ]; then sleep 5; sudo -n rm -f $m; fi',
+        )
     print(f"installed on {a.frame}: {ON_STICK}")
 
 

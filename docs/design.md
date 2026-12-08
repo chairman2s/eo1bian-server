@@ -214,14 +214,15 @@ Built in this order; each is useful on its own.
   install from stick, the live remote (ntfy) and Tailscale remote access. Home Assistant is the remote.
 - The page source and a build/install script live in this repo.
 
-### 2. Notifications (built 2026-12-08, except the urgent wake-up; see [notifications.md](notifications.md))
+### 2. Notifications (built 2026-12-08; see [notifications.md](notifications.md))
 
 - How it was built: a notification starts when the frame next asks what to show. A frame with its screen off
   does not poll, so "waits for the screen" needs no access to the frame. Next or previous on the frame
   dismisses the one showing.
-- Open: the frame's agent can switch the screen on and off only "by hand". Off by hand keeps the screen dark
-  past the next scheduled morning, so switching it off again after an urgent notification would leave it
-  dark the next day. Waking needs a non-manual switch in the agent first.
+- Urgent wake-up (2026-12-08): the agent could switch the screen only "by hand", and off by hand keeps it dark
+  past the next scheduled morning. So our patch adds a `wake` command to `agent.py`
+  (`docs/upstream/0002-agent-wake.patch`, shipped like the player fix): on for N seconds, then dark again only
+  if it should be (off by hand, or in a sleep window). This changes the earlier "agent.py is not touched".
 
 
 - Home Assistant posts a **notification** to the server; the server draws it as a banner over the current art

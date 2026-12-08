@@ -25,8 +25,12 @@ within a second or two. Without them, it shows at the frame's next poll (within 
 - **Clearing.** `DELETE` by tag, or all at once. On the frame, next or previous dismisses the one showing (and
   leaves the art where it was).
 - **Not kept.** A server restart forgets them.
-- **Not yet:** an urgent notification does not wake a sleeping screen yet, and there are no pictures in
-  notifications (a doorbell snapshot) yet.
+- **Urgent ones wake a dark screen** (needs `FRAME_TOKEN` and `FRAME_ADDRESS`, and the agent patch from
+  `frame/build.py`). The server asks the frame's agent to light the screen for as long as the notification (and
+  any ahead of it) needs. Then the frame goes dark again if it still should be: switched off by hand, or inside
+  a sleep window. A window that ended meanwhile leaves it on, and a hand on the screen in between wins. It is
+  not an "off by hand", so the next scheduled morning comes as usual.
+- **Not yet:** pictures in notifications (a doorbell snapshot).
 
 ## API
 
@@ -43,7 +47,7 @@ Every call needs `Authorization: Bearer <NOTIFY_KEY>`.
 | `message` | required | 1 to 1000 characters. It is cut with … when it does not fit the band. |
 | `title` | optional | Up to 200 characters; at most two lines on the frame. |
 | `seconds` | `60` | How long it shows: 5 to 3600. |
-| `urgent` | `false` | Ahead of the others in the queue. |
+| `urgent` | `false` | Ahead of the others in the queue, and wakes a dark screen. |
 | `tag` | made up | Up to 100 characters, to replace or clear it later. |
 
 Answers `{"tag": "door", "place": 1}`: `place` 0 means it replaced the one showing; 1 is next in line.

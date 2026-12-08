@@ -1,0 +1,66 @@
+--- a/usr/local/lib/eo1/agent.py
++++ b/usr/local/lib/eo1/agent.py
+@@ -696,6 +696,7 @@
+ def manual_screen(on):
+     """The screen switched by the owner (control page, live remote, the EO1's button). Off by hand while it was on
+     stays off past the next scheduled morning; on by hand lifts that."""
++    WAKE["gen"] += 1                              # a hand on the screen ends a wake (see wake())
+     if on:
+         try:
+             os.remove(MANUAL_OFF)
+@@ -706,6 +707,42 @@
+     screen(on)
+ 
+ 
++WAKE = {"gen": 0}
++
++
++def dark_by_rule():
++    """The screen should be dark now: switched off by hand, or inside a scheduled window."""
++    if os.path.exists(MANUAL_OFF):
++        return True
++    sch = load_settings().get("schedule", {})
++    t = time.localtime()
++    now_min = t.tm_hour * 60 + t.tm_min
++    return bool(sch.get("enabled")) and any(in_window(now_min, w) for w in sch.get("windows", []))
++
++
++def wake(seconds):
++    """On for a while (an urgent notification from the server), then dark again if it still should be: a
++    schedule window that ended meanwhile leaves it on, and a hand on the screen in between wins. Not "by hand":
++    the next scheduled morning is not touched. True when it woke the screen; when it was on, the player is
++    only told to poll."""
++    WAKE["gen"] += 1
++    gen = WAKE["gen"]
++    if screen_is_on():
++        pid = native_player()
++        if pid:
++            os.kill(pid, signal.SIGUSR1)
++        return False
++    screen(True)                                  # also tells the player to poll
++
++    def later():
++        time.sleep(seconds)
++        if WAKE["gen"] == gen and screen_is_on() and dark_by_rule():
++            screen(False)
++
++    threading.Thread(target=later, daemon=True).start()
++    return True
++
++
+ def schedule_thread():
+     """The screen's own on/off times (no server needed). Acts only when a window starts or ends, so a hand on
+     the screen button in between is respected until the next change, and a screen switched off by hand stays
+@@ -1110,6 +1147,12 @@
+         if cmd == "screenOff":
+             manual_screen(False)
+             return self.reply(200, "Screen off")
++        if cmd == "wake":                         # eo1bian-server, for an urgent notification
++            try:
++                secs = max(5, min(3600, int(float(q.get("seconds", "60")))))
++            except ValueError:
++                return self.reply(400, "seconds: a number")
++            return self.reply(200, "Awake for %d s" % secs if wake(secs) else "The screen is on already")
+         if cmd == "setBrightness":
+             if AUTO["on"]:                        # a hand on the slider means: no automatic level now
+                 AUTO["on"] = False
