@@ -36,6 +36,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -65,6 +66,7 @@ _EXIF_ORIENTATION = 0x0112
 _ORIENTATION_DEGREES = {1: 0, 2: 0, 3: 180, 4: 180, 5: 270, 6: 90, 7: 90, 8: 270}
 _COUNT_FRAMES_BELOW_S = 1.0  # count frames (decodes the file) only when a video has no duration or a tiny one
 _NICE_BIN = shutil.which("nice")
+_HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}  # PQ (HDR10, Dolby Vision) and HLG (iPhone videos)
 
 
 log = logging.getLogger(__name__)
@@ -207,7 +209,10 @@ def _probe_video(path: Path) -> MediaInfo:
     if code != 0:
         log.info("%s: frames cannot be decoded: %s", path.name, stderr_summary(err) or f"exit {code}")
         raise UnreadableError("video cannot be decoded (damaged)")
-    return video_info(json.loads(out or b"{}"))
+    try:
+        return video_info(json.loads(out or b"{}"))
+    except ValueError:
+        raise UnreadableError("video cannot be read") from None
 
 
 def video_info(data: dict) -> MediaInfo:
@@ -235,7 +240,8 @@ def video_info(data: dict) -> MediaInfo:
         duration = frames / fps
     if fps is None and frames and duration:
         fps = frames / duration
-    return MediaInfo(Kind.VIDEO, w, h, duration=duration, fps=fps, rotation=rotation)
+    hdr = st.get("color_transfer") in _HDR_TRANSFERS
+    return MediaInfo(Kind.VIDEO, w, h, duration=duration, fps=fps, rotation=rotation, hdr=hdr)
 
 
 def video_rotation(stream: dict) -> int:
@@ -300,6 +306,9 @@ def run_tool(
     """Run ffmpeg/ffprobe at the given niceness (the server itself is not reniced). Returns (exit code, stdout,
     stderr). With stdin_chunks, they are written to its stdin and stdout is discarded. On timeout the child is
     killed and subprocess.TimeoutExpired raised; any exception kills the child."""
+    # `nice -n` adds to the caller's niceness, and the worker threads are niced already
+    with contextlib.suppress(OSError, AttributeError):
+        nice -= os.getpriority(os.PRIO_PROCESS, threading.get_native_id())
     full = [_NICE_BIN, "-n", str(nice), *cmd] if nice > 0 and _NICE_BIN else cmd
     with tempfile.TemporaryFile() as err:  # a file, not a pipe: no deadlock while we feed stdin
         p = subprocess.Popen(

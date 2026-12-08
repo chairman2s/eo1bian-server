@@ -1,3 +1,5 @@
+import os
+
 from fakes import add, make_config
 
 from eo1server.library import scan
@@ -56,3 +58,12 @@ def test_key_changes_with_the_file():
     assert a.key != SourceFile("A/x.jpg", "A", 11, 1).key
     assert a.key != SourceFile("A/x.jpg", "A", 10, 2).key
     assert len(a.key) == 20
+
+
+def test_skips_names_that_are_not_utf8(tmp_path):
+    c = make_config(tmp_path)
+    add(c, "A/ok.jpg")
+    (c.photos_dir / "A").joinpath(os.fsdecode(b"Fo\xe9.jpg")).write_bytes(b"x")  # Latin-1 from an old share
+    found = scan(c.photos_dir)
+    assert [sf.rel for sf in found] == ["A/ok.jpg"]
+    assert found.complete  # skipped on purpose, not unreadable

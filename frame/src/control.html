@@ -5,6 +5,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -66,14 +67,20 @@
   .card.has-update { border-color: var(--ok); }
   /* two or three choices: chips, as the server's presets */
   .switch { display: flex; gap: 6px; flex-wrap: wrap; }
-  .switch button { flex: 1 1 auto; border-radius: 999px; min-height: 36px; padding: 5px 12px; font-size: .9rem; background: transparent; }
+  .switch button { flex: 1 1 auto; border-radius: 999px; min-height: 42px; padding: 5px 12px; font-size: .9rem; background: transparent; }
   .switch button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   input[type=range] { width: 100%; accent-color: var(--accent); height: 30px; margin: 0; }
   .range { display: grid; grid-template-columns: 74px 1fr 52px; align-items: center; gap: 8px; font-size: .85rem; }
   .range span:last-child { text-align: right; color: var(--muted); }
   .times { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .times input[type=time] { padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); min-height: 40px; }
-  .times button { display: inline-block; min-height: 34px; padding: 4px 10px; }
+  .times button { display: inline-block; min-height: 42px; min-width: 42px; padding: 4px 10px; }
+  .pill { padding: 6px 12px; }
+  .keys { display: grid; gap: 6px; }
+  .keys div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .keys button { display: inline-block; min-height: 40px; padding: 4px 14px; }
+  .shotbtn { all: unset; flex: none; border-radius: 6px; cursor: zoom-in; }
+  .shotbtn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .tile { background: var(--bg); border-radius: 10px; padding: 8px 4px; text-align: center; }
   .tile b { display: block; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
@@ -104,7 +111,7 @@
   </section>
 
   <section class="card now">
-    <img id="shot" alt="" onclick="openBig()">
+    <button class="shotbtn" onclick="openBig()" aria-label="Show the screen full size"><img id="shot" alt=""></button>
     <div>
       <div class="muted">now showing</div>
       <div class="title" id="title">…</div>
@@ -123,8 +130,8 @@
   </section>
 
   <section class="card">
-    <div class="head"><span>Brightness</span><span class="muted" id="brv"></span></div>
-    <input type="range" id="br" min="1" max="255" oninput="$('brv').textContent = brLabel(this.value)" onchange="cmd('setBrightness', {value: this.value})">
+    <div class="head"><span id="br-h">Brightness</span><span class="muted" id="brv"></span></div>
+    <input type="range" id="br" aria-labelledby="br-h" min="1" max="255" oninput="$('brv').textContent = brLabel(this.value)" onchange="cmd('setBrightness', {value: this.value})">
     <div class="switch">
       <button id="auto-off" onclick="cmd('autoBrightness', {value: 'off'})">Manual</button>
       <button id="auto-on" onclick="cmd('autoBrightness', {value: 'on'})">Automatic</button>
@@ -143,8 +150,8 @@
       <button id="sch-off" onclick="cmd('schedule', {enabled: 'off'})">Off</button>
       <button id="sch-on" onclick="saveSchedule(true)">On</button>
     </div>
-    <div class="times">off from <input type="time" id="off1" value="23:00" onchange="saveSchedule()"> to <input type="time" id="on1" value="07:00" onchange="saveSchedule()"></div>
-    <div class="times" id="win2" style="display:none">and from <input type="time" id="off2" onchange="saveSchedule()"> to <input type="time" id="on2" onchange="saveSchedule()"> <button style="min-height:36px;padding:6px 10px" onclick="$('off2').value = $('on2').value = ''; saveSchedule()">✕</button></div>
+    <div class="times">off from <input type="time" id="off1" aria-label="Sleep from" value="23:00" onchange="saveSchedule()"> to <input type="time" id="on1" aria-label="Wake at" value="07:00" onchange="saveSchedule()"></div>
+    <div class="times" id="win2" style="display:none">and from <input type="time" id="off2" aria-label="Second sleep from" onchange="saveSchedule()"> to <input type="time" id="on2" aria-label="Second wake at" onchange="saveSchedule()"> <button aria-label="Remove the second time" onclick="$('off2').value = $('on2').value = ''; saveSchedule()">✕</button></div>
     <button id="addwin" style="min-height:40px;padding:8px 12px;font-weight:500" onclick="$('win2').style.display = ''; this.style.display = 'none'">＋ second time</button>
   </section>
 
@@ -185,13 +192,14 @@
     <dl class="status" id="status"></dl>
   </section>
 </main>
-<div id="big" onclick="closeBig()"><img id="bigimg" alt=""><span>tap to close</span></div>
+<div id="big" role="dialog" aria-label="The screen, full size" onclick="closeBig()"><img id="bigimg" alt=""><span>tap to close</span></div>
 <div id="toast"></div>
 
 <script>
 // Talks to eo1bian's own agent (same origin, port 2324) with the commands its control page uses.
-const T = new URLSearchParams(location.hash.slice(1)).get('token') || localStorage.getItem('eo1token') || 'eo1';
-localStorage.setItem('eo1token', T);
+const stored = (() => { try { return localStorage.getItem('eo1token'); } catch (e) { return null; } })();
+const T = new URLSearchParams(location.hash.slice(1)).get('token') || stored || 'eo1';
+try { localStorage.setItem('eo1token', T); } catch (e) {}
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 let st = {}, nightCap = 255;
@@ -199,15 +207,23 @@ let st = {}, nightCap = 255;
 function toast(msg, ms = 2200) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms); }
 function pct(v) { return Math.round(v / 255 * 100) + ' %'; }
 function brLabel(v) { return +v > nightCap ? pct(nightCap) + ' · night limit' : pct(v); }
-async function call(c, params = {}) {
+async function call(c, params = {}, ms = 10000) {
   let r;
-  try { r = await fetch('/?' + new URLSearchParams({cmd: c, token: T, ...params})); }
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try { r = await fetch('/?' + new URLSearchParams({cmd: c, token: T, ...params}), {signal: ctl.signal}); }
   catch (e) { throw new Error('No contact with the EO1. Is your phone on the same Wi-Fi?'); }
+  finally { clearTimeout(t); }
   const j = await r.json().catch(() => ({statustext: r.statusText}));
   if (!r.ok) throw new Error(j.statustext || r.status);
   return j;
 }
-async function cmd(c, p) { try { toast((await call(c, p)).statustext); setTimeout(refresh, 900); } catch (e) { toast(e.message); } }
+let commands = 0, commandsDone = 0;
+async function cmd(c, p) {
+  commands++;
+  try { toast((await call(c, p)).statustext); } catch (e) { toast(e.message); }
+  finally { commands--; commandsDone++; sliding = null; }
+  setTimeout(refresh, 900);
+}
 function toggleScreen() { cmd(st.screenOn ? 'screenOff' : 'screenOn'); }
 function autoRange() { cmd('autoBrightness', {min: $('amin').value, max: $('amax').value, offset: $('aoff').value}); }
 function saveSchedule(enable) {
@@ -221,7 +237,8 @@ let editing = false, sliding = null;
 document.addEventListener('focusin', e => { if (e.target.matches('input, select')) editing = true; });
 document.addEventListener('focusout', () => { editing = false; });
 document.addEventListener('pointerdown', e => { if (e.target.matches('input[type=range]')) sliding = e.target; }, true);
-for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => setTimeout(() => { sliding = null; }, 500), true);
+// let go without a change (no command follows): stop holding the slider
+for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => setTimeout(() => { if (!commands) sliding = null; }, 500), true);
 
 let pairTimer = null;
 async function pairStart() {
@@ -236,6 +253,7 @@ async function pairStart() {
     pairTimer = setInterval(() => {
       const left = Math.round(j.expires - Date.now() / 1000);
       if (left <= 0) { clearInterval(pairTimer); $('pairbox').style.display = 'none'; $('pairidle').style.display = ''; loadKeys(); return; }
+      if (left % 5 === 0) loadKeys();  // a computer that pairs shows up at once
       $('pairexp').textContent = 'valid for ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ', once';
     }, 1000);
   } catch (e) { toast(e.message); }
@@ -244,24 +262,33 @@ async function loadKeys() {
   try {
     const j = await call('sshKeys'), ks = j.keys || [];
     $('pairkeys').innerHTML = ks.length
-      ? 'Connected: ' + ks.map((k, i) => `${esc(k.name)} <button style="display:inline-block;min-height:30px;padding:2px 10px;font-weight:500" onclick="pairRemove(${i})">Remove</button>`).join(' · ') + (j.sshOn ? '' : ' (SSH is off)')
+      ? '<div class="keys">' + ks.map(k => `<div><span>${esc(k.name)}</span><button data-name="${esc(k.name)}" onclick="pairRemove(this.dataset.name)" aria-label="Remove ${esc(k.name)}">Remove</button></div>`).join('') +
+        (j.sshOn ? '' : '<div>SSH is off.</div>') + '</div>'
       : 'No computer connected; SSH is off.';
   } catch (e) {}
 }
-async function pairRemove(i) { if (!confirm('Remove this computer?')) return; await cmd('sshRemove', {index: i}); setTimeout(loadKeys, 800); }
+async function pairRemove(name) {
+  if (!confirm('Remove ' + name + '? It can no longer log in to the EO1.')) return;
+  try {
+    const i = ((await call('sshKeys')).keys || []).findIndex(k => k.name === name);
+    if (i < 0) { toast(name + ' is already gone'); loadKeys(); return; }
+    await cmd('sshRemove', {index: i});
+  } catch (e) { toast(e.message); }
+  setTimeout(loadKeys, 800);
+}
 
 async function checkUpdate(quiet) {
   const b = $('updbtn');
   if (b.dataset.apply && !quiet) {
     if (!confirm('Install ' + b.dataset.apply + '? The EO1 restarts, and goes back to this version by itself if the new one does not work.')) return;
     b.disabled = $('updtopbtn').disabled = true; toast('Downloading…');
-    try { const j = await call('update', {value: 'apply'}); toast(j.statustext); $('updnote').textContent = j.statustext; }
+    try { const j = await call('update', {value: 'apply'}, 60000); toast(j.statustext); $('updnote').textContent = j.statustext; }
     catch (e) { toast(e.message); b.disabled = $('updtopbtn').disabled = false; }
     return;
   }
   b.disabled = true;
   try {
-    const j = await call('update', {value: 'check'});
+    const j = await call('update', {value: 'check'}, 30000);
     if (!quiet || j.available) $('updnote').textContent = j.statustext;
     if (j.available) {
       b.dataset.apply = j.latest; b.textContent = 'Install ' + j.latest; b.classList.add('update');
@@ -274,6 +301,7 @@ async function checkUpdate(quiet) {
   b.disabled = false;
 }
 
+function on(id, yes) { const b = $(id); b.classList.toggle('on', yes); b.setAttribute('aria-pressed', String(yes)); }
 function render() {
   const s = st.showing || {};
   $('title').textContent = s.title || (s.showing === 'blank' ? 'Black screen' : '–');
@@ -284,22 +312,21 @@ function render() {
   nightCap = st.nightCap || 255;
   if (document.activeElement !== $('br') && sliding !== $('br')) $('br').value = st.wanted || st.brightness || 128;
   $('brv').textContent = brLabel($('br').value);
-  $('auto-on').classList.toggle('on', !!st.auto); $('auto-off').classList.toggle('on', !st.auto);
+  on('auto-on', !!st.auto); on('auto-off', !st.auto);
   $('autorange').style.display = st.auto ? 'grid' : 'none';
+  const sch = st.schedule || {}, win = sch.windows || [];
+  on('sch-on', !!sch.enabled); on('sch-off', !sch.enabled);  // buttons: never held back by an edit
   if (!editing && !sliding) {
     $('amin').value = st.autoMin ?? 2; $('amax').value = st.autoMax ?? 100; $('aoff').value = st.autoOffset ?? 0;
     for (const k of ['amin', 'amax', 'aoff']) $(k).dispatchEvent(new Event('input'));
-    const sch = st.schedule || {}, w = sch.windows || [];
-    $('sch-on').classList.toggle('on', !!sch.enabled); $('sch-off').classList.toggle('on', !sch.enabled);
-    if (w[0]) { $('off1').value = w[0].off; $('on1').value = w[0].on; }
-    $('off2').value = w[1] ? w[1].off : ''; $('on2').value = w[1] ? w[1].on : '';
-    $('win2').style.display = w[1] ? '' : 'none'; $('addwin').style.display = w[1] ? 'none' : '';
+    if (win[0]) { $('off1').value = win[0].off; $('on1').value = win[0].on; }
+    $('off2').value = win[1] ? win[1].off : ''; $('on2').value = win[1] ? win[1].on : '';
+    $('win2').style.display = win[1] ? '' : 'none'; $('addwin').style.display = win[1] ? 'none' : '';
   }
   $('brnote').textContent = (st.auto ? 'Follows the room light (' + (st.lux ?? '–') + ' lux). ' : '') +
     (nightCap < 255 ? 'Evening and night: never above ' + pct(nightCap) + ' (night limit in eo1.txt).' : '');
-  $('titles-on').classList.toggle('on', !!st.titles); $('titles-off').classList.toggle('on', !st.titles);
-  $('fontrow').style.opacity = st.titles ? 1 : .45;
-  for (const f of ['sans', 'eo', 'serif']) $('font-' + f).classList.toggle('on', (st.titleFont || 'sans') === f);
+  on('titles-on', !!st.titles); on('titles-off', !st.titles);
+  for (const f of ['sans', 'eo', 'serif']) { on('font-' + f, (st.titleFont || 'sans') === f); $('font-' + f).disabled = !st.titles; }
   $('ver').textContent = st.version || '';
   const up = st.uptime || 0;
   $('tiles').innerHTML = [
@@ -316,10 +343,28 @@ function render() {
     ['storage', st.storage ? st.storage.freeMB + ' MB free of ' + st.storage.totalMB + ' MB' : ''],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
 }
+let refreshing = false, shotLoading = false;
 async function refresh() {
-  try { st = await call('status'); render(); }
-  catch (e) { $('title').textContent = /token/i.test(e.message) ? 'This link has no access code. Hold the button on the EO1 for 4 seconds and scan the QR code it shows.' : 'Cannot reach the EO1'; }
-  $('shot').src = '/?' + new URLSearchParams({cmd: 'screenshot', w: 270, q: 70, token: T, t: Date.now()});
+  if (refreshing || document.hidden) return;
+  refreshing = true;
+  const done = commandsDone;
+  try {
+    const s = await call('status');
+    if (commands || done !== commandsDone) return;  // a command ran meanwhile: the next refresh tells
+    st = s;
+    try { render(); } catch (e) { console.error(e); toast('Something went wrong showing the status'); }
+    if (st.screenOn) shot();
+  } catch (e) {
+    $('title').textContent = /token/i.test(e.message) ? 'This link has no access code. Hold the button on the EO1 for 4 seconds and scan the QR code it shows.' : 'Cannot reach the EO1';
+  } finally { refreshing = false; }
+}
+function shot() {
+  if (shotLoading) return;
+  shotLoading = true;
+  const i = new Image();
+  i.onload = () => { $('shot').src = i.src; shotLoading = false; };
+  i.onerror = () => { shotLoading = false; };
+  i.src = '/?' + new URLSearchParams({cmd: 'screenshot', w: 270, q: 70, token: T, t: Date.now()});
 }
 
 let bigTimer = null;
@@ -329,7 +374,16 @@ function bigUrl() {
 }
 function openBig() {
   $('bigimg').src = bigUrl(); $('big').classList.add('open');
-  bigTimer = setInterval(() => { const i = new Image(); i.onload = () => { $('bigimg').src = i.src; }; i.src = bigUrl(); }, 4000);
+  let loading = false;
+  clearInterval(bigTimer);
+  bigTimer = setInterval(() => {
+    if (loading || document.hidden) return;
+    loading = true;
+    const i = new Image();
+    i.onload = () => { $('bigimg').src = i.src; loading = false; };
+    i.onerror = () => { loading = false; };
+    i.src = bigUrl();
+  }, 4000);
 }
 function closeBig() { $('big').classList.remove('open'); clearInterval(bigTimer); }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBig(); });
@@ -340,7 +394,8 @@ call('setTime', {value: Date.now(), tz: Intl.DateTimeFormat().resolvedOptions().
 refresh(); tick(); loadKeys();
 setTimeout(() => checkUpdate(true), 3000);
 setInterval(tick, 10000);
-setInterval(() => { if (!document.hidden) refresh(); }, 6000);
+setInterval(refresh, 6000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); loadKeys(); } });
 </script>
 </body>
 </html>

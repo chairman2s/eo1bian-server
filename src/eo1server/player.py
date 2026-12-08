@@ -267,6 +267,7 @@ class Player:
             },
             "scan": {"last_at": self.catalog.last_scan_at, "running": self.catalog.scanning},
             "frame": _frame_info(self._frame),
+            "server_time": self._clock(),
             "version": __version__,
         }
 

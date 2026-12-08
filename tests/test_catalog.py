@@ -1,5 +1,6 @@
 import os
 
+import pytest
 from fakes import Clock, FakeRender, add, fake_check, fake_probe, make_config
 
 from eo1server.catalog import CACHE_GRACE_SECONDS, Catalog, Status
@@ -209,3 +210,83 @@ def test_temporary_failures_are_retried_then_rejected(tmp_path):
         cat.run_pending()
     e = by_rel(cat)["A/never.jpg"]
     assert e.status is Status.REJECTED and "Input/output error" in e.rejection.detail
+
+
+def test_an_empty_library_removes_nothing(tmp_path):
+    c, cat, _, _ = make(tmp_path)
+    add(c, "A/x.jpg")
+    cat.rescan()
+    cat.run_pending()
+    (c.photos_dir / "A/x.jpg").unlink()
+    (c.photos_dir / "A").rmdir()  # the folder is there, but empty: a share that is not mounted
+    cat.rescan()
+    assert [e.status for e in cat.entries()] == [Status.READY]
+
+
+def test_an_unreadable_folder_removes_nothing(tmp_path, monkeypatch):
+    c, cat, _, _ = make(tmp_path)
+    add(c, "A/x.jpg")
+    add(c, "B/y.jpg")
+    cat.rescan()
+    cat.run_pending()
+    real = os.scandir
+
+    def scandir(path):
+        if str(path).endswith("/B"):
+            raise PermissionError("no access")
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    add(c, "A/new.jpg")
+    cat.rescan()
+    assert set(by_rel(cat)) == {"A/x.jpg", "B/y.jpg", "A/new.jpg"}  # B is out of reach, not gone
+    assert cat.albums() == ["A", "B"]
+
+
+def test_render_temp_files_are_not_cleaned_while_rendering(tmp_path):
+    c, cat, _, clock = make(tmp_path)
+    add(c, "A/x.jpg")
+    cat.rescan()
+    cat.run_pending()
+    tmp = c.cache_dir / "vid" / ".0123456789abcdef0123.ab12.tmp.mp4"
+    tmp.parent.mkdir(exist_ok=True)
+    tmp.write_bytes(b"half")
+    for _ in range(2):
+        cat.rescan()
+        clock.advance(CACHE_GRACE_SECONDS + 1)
+    assert tmp.exists()
+    Catalog(c, probe=fake_probe, check=fake_check).load()  # at startup nothing renders: leftovers go
+    assert not tmp.exists()
+
+
+def test_renditions_of_an_older_recipe_are_made_again(tmp_path, monkeypatch):
+    from eo1server import models
+
+    c, cat, render, _ = make(tmp_path)
+    add(c, "A/x.jpg")
+    cat.rescan()
+    cat.run_pending()
+    cat.save()
+    monkeypatch.setattr(models, "RECIPE_VERSION", models.RECIPE_VERSION + 1)
+    cat2 = Catalog(c, probe=fake_probe, check=fake_check, render=render)
+    cat2.load()
+    assert cat2.entries() == []
+    render.calls.clear()
+    cat2.rescan()
+    cat2.run_pending()
+    assert render.calls == ["x.jpg"]
+
+
+def test_a_failed_save_is_tried_again(tmp_path, monkeypatch):
+    c, cat, _, _ = make(tmp_path)
+    add(c, "A/x.jpg")
+    cat.rescan()
+    cat.run_pending()
+
+    def full(*_):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", full)
+    with pytest.raises(OSError):
+        cat.save()
+    assert cat._dirty

@@ -245,3 +245,26 @@ def test_failed_video_leaves_nothing(tmp_path: Path) -> None:
     with pytest.raises(RenderError, match="ffmpeg failed"):
         render(src, MediaInfo(Kind.VIDEO, 1080, 1920, duration=5, fps=30), cache, "b")
     assert files_in(cache) == []
+
+
+@pytest.mark.ffmpeg
+@needs_ffmpeg
+def test_hdr_video_is_tone_mapped_to_bt709(tmp_path: Path) -> None:
+    src = tmp_path / "iphone.mp4"  # HLG in BT.2020, as an iPhone records
+    try:
+        ffmpeg(
+            "-f", "lavfi", "-i", "color=c=red:s=180x320:d=1:r=25",
+            "-vf", "zscale=tin=bt709:pin=bt709:min=bt709:t=arib-std-b67:p=bt2020:m=bt2020nc,format=yuv420p10le",
+            "-c:v", "libx264", "-color_trc", "arib-std-b67", "-color_primaries", "bt2020", "-colorspace", "bt2020nc",
+            str(src),
+        )  # fmt: skip
+    except subprocess.CalledProcessError:
+        pytest.skip("this ffmpeg has no zscale")
+    info = probe(src)
+    assert info.hdr
+
+    r = render(src, info, tmp_path / "cache", "h1")
+    v = assert_frame_ready_mp4(tmp_path / "cache" / r.file)
+    assert (v["color_transfer"], v["color_primaries"], v["color_space"]) == ("bt709", "bt709", "bt709")
+    px = frame_at(tmp_path / "cache" / r.file, 6).getpixel((960, 540))
+    assert px[0] > 190 and px[1] < 60 and px[2] < 60  # still a strong red, not grey or dark

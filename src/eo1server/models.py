@@ -42,6 +42,7 @@ class MediaInfo:
     duration: float | None = None  # seconds, videos and animations only
     fps: float | None = None  # videos and animations only
     rotation: int = 0  # degrees the stored pixels must be turned clockwise to display upright (0/90/180/270)
+    hdr: bool = False  # videos only: HDR (PQ or HLG), which must be tone-mapped for the frame's plain screen
 
     @property
     def portrait(self) -> bool:

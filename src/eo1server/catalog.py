@@ -88,6 +88,7 @@ class Catalog:
         self.version = 0  # bumps whenever what can play (or what the UI shows about it) changes
         self.last_scan_at: float | None = None
         self._scan_lock = threading.Lock()
+        self._save_lock = threading.Lock()
         self._scan_requested = threading.Event()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -127,6 +128,7 @@ class Catalog:
     def load(self) -> None:
         """Ready and rejected files from the last run, so they play at once and nothing is made twice. The first
         scan then drops whatever is gone from the library."""
+        _remove_temp_files(self.config.cache_dir)
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -147,22 +149,29 @@ class Catalog:
                     r = e.rendition
                     if not r or not (cache / r.file).is_file() or (r.poster and not (cache / r.poster).is_file()):
                         continue  # its rendition is gone: make it again
+                    if Path(r.file).name.split(".", 1)[0] != e.key:
+                        continue  # made by an older recipe (RECIPE_VERSION): make it again
                 self._entries[e.key] = e
                 self._albums.add(e.source.album)
             self.version += 1
         log.info("catalog: %d files from the last run", len(self._entries))
 
     def save(self) -> None:
-        with self._lock:
-            data = {
-                "format": CATALOG_FORMAT,
-                "entries": [_entry_to_dict(e) for e in self._entries.values() if e.status is not Status.WAITING],
-            }
-            self._dirty = False
-        self.config.data_dir.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        os.replace(tmp, self._path)
+        with self._save_lock:
+            with self._lock:
+                data = {
+                    "format": CATALOG_FORMAT,
+                    "entries": [_entry_to_dict(e) for e in self._entries.values() if e.status is not Status.WAITING],
+                }
+                self._dirty = False
+            try:
+                self.config.data_dir.mkdir(parents=True, exist_ok=True)
+                tmp = self._path.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                os.replace(tmp, self._path)
+            except BaseException:
+                self._dirty = True  # try again at the next save
+                raise
 
     # ---- scanning ----
 
@@ -183,7 +192,14 @@ class Catalog:
             if not found and not self.config.photos_dir.is_dir():
                 log.error("the library %s is missing: keeping the catalog as it is", self.config.photos_dir)
                 return True
-            self._apply_scan(found)
+            keep = not found.complete or (not found and bool(self._entries))
+            if keep:
+                log.warning(
+                    "the library %s %s: adding new files, removing none",
+                    self.config.photos_dir,
+                    "is empty (an unmounted share?)" if not found else "could not be read completely",
+                )
+            self._apply_scan(found, remove=not keep)
             self.last_scan_at = self._clock()
             self._clean_cache()
             log.info(
@@ -196,10 +212,10 @@ class Catalog:
         finally:
             self._scan_lock.release()
 
-    def _apply_scan(self, found: list[SourceFile]) -> None:
+    def _apply_scan(self, found: list[SourceFile], *, remove: bool = True) -> None:
         with self._lock:
             seen = {sf.key: sf for sf in found}
-            gone = [k for k in self._entries if k not in seen]
+            gone = [k for k in self._entries if k not in seen] if remove else []
             for k in gone:
                 del self._entries[k]
             added = 0
@@ -207,13 +223,14 @@ class Catalog:
                 e = self._entries.get(key)
                 if e is None:
                     self._entries[key] = Entry(sf)
-                    self._enqueue(sf)
+                    if key not in self._queued:  # removed and back while its old turn is still queued
+                        self._enqueue(sf)
                     added += 1
                 elif e.status is Status.WAITING and key not in self._queued:
                     self._enqueue(sf)  # failed with a "try again later" error: try again now
             for k in [k for k in self._failures if k not in seen]:
                 del self._failures[k]
-            self._albums = {sf.album for sf in found}
+            self._albums = {e.source.album for e in self._entries.values()}
             if gone or added:
                 self.version += 1
                 self._dirty = True
@@ -228,6 +245,7 @@ class Catalog:
         now = self._clock()
         with self._lock:
             live = set(self._entries)
+        on_disk: set[str] = set()
         for sub in ("img", "vid"):
             folder = self.config.cache_dir / sub
             try:
@@ -235,7 +253,10 @@ class Catalog:
             except FileNotFoundError:
                 continue
             for name in names:
+                if name.startswith("."):  # a render in progress (render._temp)
+                    continue
                 key = name.split(".", 1)[0]
+                on_disk.add(key)
                 if key in live:
                     self._removed_at.pop(key, None)
                     continue
@@ -245,12 +266,6 @@ class Catalog:
                         os.unlink(folder / name)
                     except OSError as e:
                         log.warning("cannot delete %s: %s", folder / name, e)
-        on_disk = {
-            n.split(".", 1)[0]
-            for sub in ("img", "vid")
-            if (self.config.cache_dir / sub).is_dir()
-            for n in os.listdir(self.config.cache_dir / sub)
-        }
         for key in [k for k in self._removed_at if k not in on_disk]:
             del self._removed_at[key]
 
@@ -311,7 +326,8 @@ class Catalog:
                 current.status, current.rejection = Status.REJECTED, rejection
                 log.info("rejected %s: %s, %s", sf.rel, rejection.reason, rejection.detail)
             else:
-                current.status, current.rendition = Status.READY, rendition
+                current.rendition = rendition
+                current.status = Status.READY
             self.version += 1
             self._dirty = True
 
@@ -370,7 +386,7 @@ class Catalog:
             if self._dirty:
                 try:
                     self.save()
-                except OSError as e:
+                except Exception as e:
                     log.error("cannot save the catalog: %s", e)
             self._scan_requested.wait(SAVE_EVERY_SECONDS)
 
@@ -383,7 +399,23 @@ class Catalog:
                 _, _, key = self._queue.get(timeout=1.0)
             except queue.Empty:
                 continue
-            self.process(key)
+            try:
+                self.process(key)
+            except Exception:
+                log.exception("unexpected error with %s", key)
+                with self._lock:
+                    self._queued.discard(key)
+                    self._work = None
+
+
+def _remove_temp_files(cache: Path) -> None:
+    """Half-made renditions from a run that stopped mid-render. Only at startup, when nothing renders."""
+    for sub in ("img", "vid"):
+        with contextlib.suppress(FileNotFoundError):
+            for name in os.listdir(cache / sub):
+                if name.startswith(".") and ".tmp." in name:
+                    with contextlib.suppress(OSError):
+                        os.unlink(cache / sub / name)
 
 
 # ---- catalog.json ----

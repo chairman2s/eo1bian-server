@@ -179,9 +179,20 @@ def _ffmpeg_first_frame(src: Path, nice: int) -> bytes:
 # --- videos ---
 
 
-def _video_args(fps_out: int, tune: str, dst: Path) -> list[str]:
+# HDR (PQ/HLG, BT.2020) to plain BT.709: without it an iPhone video comes out grey and washed out
+_TONEMAP = [
+    "zscale=t=linear:npl=100",
+    "format=gbrpf32le",
+    "zscale=p=bt709",
+    "tonemap=mobius:desat=0",  # mobius keeps colours closest to the source (hable darkens)
+    "zscale=t=bt709:m=bt709:r=tv",
+]
+
+
+def _video_args(fps_out: int, tune: str, dst: Path, *, hdr: bool = False) -> list[str]:
     """build.py's recipe, after the input: turned clockwise into the panel's raw landscape frame, padded black."""
     vf = [
+        *(_TONEMAP if hdr else []),
         "transpose=1",
         f"scale=w={VW}:h={VH}:force_original_aspect_ratio=decrease:flags=lanczos",
         "scale=trunc(iw/2)*2:trunc(ih/2)*2",
@@ -194,6 +205,7 @@ def _video_args(fps_out: int, tune: str, dst: Path) -> list[str]:
         "-c:v", "libx264", "-preset", "slow", "-tune", tune,
         "-profile:v", "main", "-level:v", "4.1", "-pix_fmt", "yuv420p",
         "-crf", "24", "-maxrate", "10M", "-bufsize", "20M", "-g", str(fps_out * 2),
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
         "-movflags", "+faststart", "-f", "mp4", str(dst),
     ]  # fmt: skip
 
@@ -207,7 +219,8 @@ def _render_video(src: Path, info: MediaInfo, dst: Path, nice: int) -> None:
     dur = info.duration or 0
     loops = math.ceil(MIN_LOOP_S / dur) - 1 if 0 < dur < MIN_LOOP_S else 0
     # ffmpeg applies the source's own rotation (display matrix / rotate tag) on input; transpose=1 comes after
-    cmd = (["-stream_loop", str(loops)] if loops else []) + ["-i", str(src), *_video_args(fps_out, "film", dst)]
+    loop = ["-stream_loop", str(loops)] if loops else []
+    cmd = [*loop, "-i", str(src), *_video_args(fps_out, "film", dst, hdr=info.hdr)]
     _run_ffmpeg(cmd, nice)
 
 
