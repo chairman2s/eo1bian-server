@@ -60,6 +60,7 @@ class Eo1ConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(title="EO1 frame", data=self._data)
         return self.async_show_form(
             step_id="frame",
+            description_placeholders={"seen": self._frame_seen or "nowhere yet"},
             data_schema=vol.Schema(
                 {
                     vol.Optional(CONF_FRAME, default=self._frame_seen): str,
