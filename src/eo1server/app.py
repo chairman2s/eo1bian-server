@@ -116,10 +116,10 @@ def create_app(
             raise HTTPException(401, "wrong or missing key", headers={"WWW-Authenticate": "Bearer"})
 
     def poke_frame() -> None:
-        """Tells the frame to ask again now, rather than at its next poll (needs its access code)."""
-        seen = player.frame_seen()
-        if config.frame_token and seen:
-            frame_agent.send_later(seen, config.frame_token, "poll")
+        """Tells the frame to ask again now, rather than at its next poll. Needs its access code, which goes only
+        to the address set for the frame, and only while the frame polls from there (so it is awake)."""
+        if config.frame_token and config.frame_address and player.frame_seen() == config.frame_address:
+            frame_agent.send_later(config.frame_address, config.frame_token, "poll")
 
     @app.post("/api/notify", dependencies=[Depends(notify_key)])
     def notify_post(body: NotificationPost) -> Response:

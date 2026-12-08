@@ -52,7 +52,7 @@ uv run ruff check . && uv run ruff format --check .
 | `MAX_VIDEO_SECONDS`, `MAX_VIDEO_MB` | `60`, `35` | Longer or bigger videos are rejected |
 | `DISPLAY_SECONDS`, `TRANSITION_SECONDS` | `900`, `3` | Starting values; then set in the web UI |
 | `NOTIFY_KEY` | none | The key Home Assistant posts notifications with; none: notifications are off ([`notifications.md`](docs/notifications.md)) |
-| `FRAME_TOKEN` | none | The frame's access code: a notification then shows at once instead of at the next poll |
+| `FRAME_TOKEN`, `FRAME_ADDRESS` | none | The frame's access code and its IP address (both needed): a notification then shows at once instead of at the next poll. The code is only ever sent to that address |
 | `LOG_LEVEL`, `ACCESS_LOG` | `INFO`, off | |
 
 ## Code

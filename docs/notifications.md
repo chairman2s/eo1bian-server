@@ -9,9 +9,10 @@ back with the display time it had left; the cycle does not move.
 Set `NOTIFY_KEY` on the server to a long random string (for example `openssl rand -hex 24`). Without it, the
 endpoints below answer 503.
 
-Optionally set `FRAME_TOKEN` to the frame's access code (`token=` in its `eo1.txt`). With it, the server
-tells the frame to look at once, so a notification shows within a second or two. Without it, it shows at the
-frame's next poll (within 10 s).
+Optionally set `FRAME_TOKEN` to the frame's access code (`token=` in its `eo1.txt`) and `FRAME_ADDRESS` to
+its IP address (192.168.1.41; give it a DHCP reservation). The code is sent only to that address, never to
+whatever device polled last. With both, the server tells the frame to look at once, so a notification shows
+within a second or two. Without them, it shows at the frame's next poll (within 10 s).
 
 ## How it behaves
 
