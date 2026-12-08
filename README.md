@@ -55,6 +55,12 @@ uv run ruff check . && uv run ruff format --check .
 | `FRAME_TOKEN`, `FRAME_ADDRESS` | none | The frame's access code and its IP address (both needed): a notification then shows at once instead of at the next poll. The code is only ever sent to that address |
 | `LOG_LEVEL`, `ACCESS_LOG` | `INFO`, off | |
 
+## Home Assistant
+
+The integration in `custom_components/eo1bian/` (install through HACS) shows the frame as a device: screen
+on/off and brightness, what is showing, next/previous, album switches, display time and notifications. See
+[`docs/home-assistant.md`](docs/home-assistant.md).
+
 ## Code
 
 | Module | |

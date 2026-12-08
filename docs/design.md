@@ -235,7 +235,13 @@ Built in this order; each is useful on its own.
 - Pictures in notifications (a doorbell snapshot) come later.
 - It reaches the frame within one poll (10 s).
 
-### 3. Home Assistant integration
+### 3. Home Assistant integration (built 2026-12-08; see [home-assistant.md](home-assistant.md))
+
+- Lives in this repository (`custom_components/eo1bian/`, installed through HACS as a custom repository).
+- The screen is a light entity (on/off and brightness). It switches "by hand", like the frame's button.
+- Besides the plan: a camera with the screenshot, room light and temperature sensors, and automatic
+  brightness.
+
 
 - A custom integration (HACS).
 - Entities:

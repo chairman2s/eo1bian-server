@@ -1,0 +1,73 @@
+# Home Assistant
+
+The `eo1bian` integration (in `custom_components/eo1bian/`) puts the EO1 in Home Assistant as one device. It
+talks to eo1bian-server for what plays, and to the frame's own agent for the screen.
+
+## Install
+
+1. HACS → ⋮ → Custom repositories → `https://github.com/chairman2s/eo1bian-server`, type **Integration**.
+2. Download "EO1 frame (eo1bian-server)" and restart Home Assistant.
+3. Settings → Devices & services → Add integration → **EO1 frame**:
+   - **Server address**: `http://192.168.1.13:8090`.
+   - **Notification key**: the server's `NOTIFY_KEY` (empty: no notifications).
+   - **Frame address**: filled in from where the server last saw the frame.
+   - **Access code**: `token=` in the frame's `eo1.txt`. Leave it empty to skip the screen entities.
+
+Without HACS: copy `custom_components/eo1bian` into Home Assistant's `config/custom_components/`.
+
+## Entities
+
+| Entity | From | |
+|---|---|---|
+| `light.eo1_frame_screen` | frame | The screen on/off and its brightness. The same as the frame's own button: off stays off past the next scheduled morning, until it is switched on again |
+| `switch.eo1_frame_automatic_brightness` | frame | Follow the room light |
+| `camera.eo1_frame_screen` | frame | A screenshot: what the screen shows now, notifications included |
+| `sensor.eo1_frame_room_light`, `..._temperature` | frame | Light sensor (lx), the frame's temperature |
+| `sensor.eo1_frame_now_showing` | server | The title on screen; attributes: album, kind, picture URL, seconds left, next title and album, the notification showing |
+| `image.eo1_frame_now_showing` | server | The art on screen, as the server sends it |
+| `button.eo1_frame_next`, `..._previous` | server | Next/previous item (dismisses a notification on screen) |
+| `switch.eo1_frame_album_<name>` | server | One per album; new albums get one by themselves |
+| `number.eo1_frame_display_time` | server | Minutes per item |
+| `notify.eo1_frame_notification` | server | `notify.send_message`: title and message, 60 s |
+
+The server is polled every 10 s, the frame every 30 s. A frame that is away shows its entities as unavailable;
+the server's keep working.
+
+## Actions
+
+`eo1bian.show_notification`: `message`, and optionally `title`, `seconds` (5 to 3600), `urgent`, `tag`. See
+[notifications.md](notifications.md) for how they behave.
+
+`eo1bian.clear_notification`: `tag`, or nothing for all.
+
+```yaml
+# The washing machine is done: on the frame for two minutes; gone when the door opens
+- triggers:
+    - trigger: state
+      entity_id: sensor.washer_state
+      to: "done"
+  actions:
+    - action: eo1bian.show_notification
+      data:
+        title: Washing machine
+        message: Done. Time to hang it up.
+        seconds: 120
+        tag: washer
+- triggers:
+    - trigger: state
+      entity_id: binary_sensor.washer_door
+      to: "on"
+  actions:
+    - action: eo1bian.clear_notification
+      data:
+        tag: washer
+```
+
+## Tests
+
+`tests_ha/` runs the integration inside a real Home Assistant core, with the server and the frame mocked:
+
+```sh
+uv venv /tmp/ha && uv pip install -p /tmp/ha/bin/python pytest-homeassistant-custom-component PyTurboJPEG
+/tmp/ha/bin/python -m pytest tests_ha -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function
+```

@@ -1,0 +1,148 @@
+"""The integration against a mocked server and frame, inside a real Home Assistant core.
+
+Run: a venv with pytest-homeassistant-custom-component, then `pytest tests_ha` from the repo root."""
+
+from unittest.mock import patch
+
+import pytest
+from homeassistant import config_entries
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.eo1bian.const import DOMAIN
+
+SERVER = "http://192.168.1.13:8090"
+AGENT = "http://192.168.1.41:2324/"
+
+STATUS = {
+    "now": {"id": "abc", "title": "Tree", "album": "Christmas", "kind": "picture",
+            "preview": "/media/img/abc.jpg", "remaining_s": 120.0},
+    "next": {"id": "def", "title": "Snow", "album": "Christmas", "kind": "picture", "preview": "/media/img/def.jpg"},
+    "albums": [{"name": "Christmas", "enabled": True, "ready": 52, "waiting": 0, "rejected": 0},
+               {"name": "Own", "enabled": False, "ready": 2, "waiting": 0, "rejected": 1}],
+    "settings": {"display_seconds": 900, "transition_seconds": 3},
+    "notification": {"showing": None, "waiting": 0},
+    "frame": {"address": "192.168.1.41", "control_url": "http://192.168.1.41:2324/"},
+}  # fmt: skip
+FRAME = {"screenOn": True, "brightness": 180, "wanted": 180, "auto": False, "lux": 41.5, "temp": 79.6}
+
+
+def mock_all(aioclient_mock, frame=FRAME):
+    aioclient_mock.get(f"{SERVER}/api/ui/status", json=STATUS)
+    aioclient_mock.get(AGENT, json=frame)
+
+
+@pytest.fixture
+async def entry(hass: HomeAssistant, aioclient_mock):
+    mock_all(aioclient_mock)
+    e = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=SERVER,
+        data={"server": SERVER, "notify_key": "k", "frame": "192.168.1.41", "frame_token": "t"},
+    )
+    e.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    return e
+
+
+async def test_entities(hass: HomeAssistant, entry):
+    s = hass.states
+    assert s.get("light.eo1_frame_screen").state == "on"
+    assert s.get("light.eo1_frame_screen").attributes["brightness"] == 180
+    now = s.get("sensor.eo1_frame_now_showing")
+    assert now.state == "Tree" and now.attributes["album"] == "Christmas"
+    assert now.attributes["picture_url"] == SERVER + "/media/img/abc.jpg"
+    assert now.attributes["next_title"] == "Snow"
+    assert s.get("switch.eo1_frame_album_christmas").state == "on"
+    assert s.get("switch.eo1_frame_album_own").state == "off"
+    assert s.get("number.eo1_frame_display_time").state == "15.0"
+    assert s.get("sensor.eo1_frame_temperature").state == "79.6"
+    assert s.get("image.eo1_frame_now_showing") is not None
+    assert s.get("camera.eo1_frame_screen") is not None
+    assert s.get("notify.eo1_frame_notification") is not None
+
+
+async def test_screen_off_and_brightness(hass: HomeAssistant, entry, aioclient_mock):
+    aioclient_mock.mock_calls.clear()
+    await hass.services.async_call("light", "turn_off", {"entity_id": "light.eo1_frame_screen"}, blocking=True)
+    await hass.services.async_call(
+        "light", "turn_on", {"entity_id": "light.eo1_frame_screen", "brightness": 90}, blocking=True
+    )
+    cmds = [str(c[1].query.get("cmd")) for c in aioclient_mock.mock_calls if str(c[1]).startswith(AGENT)]
+    assert "screenOff" in cmds and "setBrightness" in cmds
+    sent = next(c[1] for c in aioclient_mock.mock_calls if c[1].query.get("cmd") == "setBrightness")
+    assert sent.query["value"] == "90" and sent.query["token"] == "t"
+
+
+async def test_notify_and_clear(hass: HomeAssistant, entry, aioclient_mock):
+    aioclient_mock.post(f"{SERVER}/api/notify", json={"tag": "door", "place": 1})
+    aioclient_mock.delete(f"{SERVER}/api/notify/door", json={"cleared": 1})
+    await hass.services.async_call(
+        DOMAIN, "show_notification", {"message": "Ding", "title": "Door", "seconds": 30, "tag": "door"}, blocking=True
+    )
+    await hass.services.async_call(
+        "notify", "send_message", {"entity_id": "notify.eo1_frame_notification", "message": "Hi"}, blocking=True
+    )
+    await hass.services.async_call(DOMAIN, "clear_notification", {"tag": "door"}, blocking=True)
+    posts = [c for c in aioclient_mock.mock_calls if c[0] == "POST" and str(c[1]).endswith("/api/notify")]
+    assert posts[0][2] == {"message": "Ding", "title": "Door", "seconds": 30.0, "tag": "door"}
+    assert posts[0][3]["Authorization"] == "Bearer k"
+    assert posts[1][2] == {"message": "Hi"}
+    assert any(c[0] == "DELETE" for c in aioclient_mock.mock_calls)
+
+
+async def test_next_button_and_album_switch(hass: HomeAssistant, entry, aioclient_mock):
+    aioclient_mock.post(f"{SERVER}/api/now/next", json=STATUS)
+    aioclient_mock.post(f"{SERVER}/api/ui/albums/Own", json=STATUS)
+    await hass.services.async_call("button", "press", {"entity_id": "button.eo1_frame_next"}, blocking=True)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.eo1_frame_album_own"}, blocking=True)
+    albums = [c for c in aioclient_mock.mock_calls if "/api/ui/albums/" in str(c[1])]
+    assert albums[0][2] == {"enabled": True}
+
+
+async def test_without_the_frame_code_only_server_entities(hass: HomeAssistant, aioclient_mock):
+    mock_all(aioclient_mock)
+    e = MockConfigEntry(domain=DOMAIN, unique_id=SERVER, data={"server": SERVER, "notify_key": ""})
+    e.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("light.eo1_frame_screen") is None
+    assert hass.states.get("sensor.eo1_frame_now_showing").state == "Tree"
+
+
+async def test_config_flow(hass: HomeAssistant, aioclient_mock):
+    mock_all(aioclient_mock)
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "user"
+    with patch("custom_components.eo1bian.async_setup_entry", return_value=True):
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"server": "192.168.1.13:8090/"})
+        assert r["step_id"] == "frame"
+        schema = {str(k): k.default() for k in r["data_schema"].schema}
+        assert schema["frame"] == "192.168.1.41"  # where the server saw the frame
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"frame": "192.168.1.41", "frame_token": "t"})
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    assert r["data"]["server"] == SERVER and r["data"]["frame_token"] == "t"
+
+
+async def test_config_flow_wrong_code(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.get(f"{SERVER}/api/ui/status", json=STATUS)
+    aioclient_mock.get(AGENT, status=403)
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"server": SERVER})
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"frame": "192.168.1.41", "frame_token": "x"})
+    assert r["errors"] == {"base": "invalid_auth"}
+
+
+async def test_a_frame_that_is_away_does_not_hold_up_the_rest(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.get(f"{SERVER}/api/ui/status", json=STATUS)
+    aioclient_mock.get(AGENT, exc=TimeoutError())
+    e = MockConfigEntry(
+        domain=DOMAIN, unique_id=SERVER, data={"server": SERVER, "frame": "192.168.1.41", "frame_token": "t"}
+    )
+    e.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("light.eo1_frame_screen").state == "unavailable"
+    assert hass.states.get("sensor.eo1_frame_now_showing").state == "Tree"

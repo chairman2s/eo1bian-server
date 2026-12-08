@@ -1,0 +1,42 @@
+show_notification:
+  fields:
+    message:
+      required: true
+      example: Someone is at the door
+      selector:
+        text:
+          multiline: true
+    title:
+      example: Front door
+      selector:
+        text:
+    seconds:
+      default: 60
+      selector:
+        number:
+          min: 5
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    urgent:
+      default: false
+      selector:
+        boolean:
+    tag:
+      example: door
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: eo1bian
+clear_notification:
+  fields:
+    tag:
+      example: door
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: eo1bian

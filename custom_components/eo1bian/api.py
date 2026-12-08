@@ -1,0 +1,115 @@
+"""Clients for eo1bian-server (docs/web-api.md, docs/notifications.md) and the frame's own agent (port 2324)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import aiohttp
+
+from .const import AGENT_PORT
+
+TIMEOUT = aiohttp.ClientTimeout(total=10)
+
+
+class Eo1Error(Exception):
+    """The server or the frame could not be reached, or said no."""
+
+
+class AuthError(Eo1Error):
+    """A key or access code was refused."""
+
+
+class Server:
+    def __init__(self, session: aiohttp.ClientSession, base: str, notify_key: str = "") -> None:
+        self._session = session
+        self.base = base.rstrip("/")
+        self._key = notify_key
+
+    async def _call(self, method: str, path: str, json: Any = None, auth: bool = False) -> Any:
+        headers = {"Authorization": f"Bearer {self._key}"} if auth else {}
+        try:
+            async with self._session.request(
+                method, self.base + path, json=json, headers=headers, timeout=TIMEOUT
+            ) as r:
+                if r.status in (401, 403):
+                    raise AuthError(f"{path}: the notification key was refused")
+                if r.status == 503 and auth:
+                    raise AuthError("notifications are off on the server: set NOTIFY_KEY there")
+                if r.status >= 400:
+                    raise Eo1Error(f"{path}: {r.status} {await r.text()}")
+                return await r.json()
+        except (aiohttp.ClientError, TimeoutError) as e:
+            raise Eo1Error(f"cannot reach eo1bian-server at {self.base}: {e}") from e
+
+    async def status(self) -> dict[str, Any]:
+        return await self._call("GET", "/api/ui/status")
+
+    async def next(self) -> None:
+        await self._call("POST", "/api/now/next")
+
+    async def prev(self) -> None:
+        await self._call("POST", "/api/now/prev")
+
+    async def set_album(self, name: str, enabled: bool) -> None:
+        from urllib.parse import quote
+
+        await self._call("POST", f"/api/ui/albums/{quote(name, safe='')}", {"enabled": enabled})
+
+    async def set_display_seconds(self, seconds: float) -> None:
+        await self._call("PUT", "/api/ui/settings", {"display_seconds": seconds})
+
+    async def notify(self, message: str, **fields: Any) -> dict[str, Any]:
+        body = {"message": message, **{k: v for k, v in fields.items() if v is not None}}
+        return await self._call("POST", "/api/notify", body, auth=True)
+
+    async def clear(self, tag: str | None = None) -> None:
+        from urllib.parse import quote
+
+        await self._call("DELETE", "/api/notify" + (f"/{quote(tag, safe='')}" if tag else ""), auth=True)
+
+    async def image(self, url: str) -> bytes:
+        try:
+            async with self._session.get(self.base + url, timeout=TIMEOUT) as r:
+                r.raise_for_status()
+                return await r.read()
+        except (aiohttp.ClientError, TimeoutError) as e:
+            raise Eo1Error(f"cannot fetch {url}: {e}") from e
+
+
+class Frame:
+    """eo1bian's agent: GET /?cmd=...&token=... (its access code can only go in the query)."""
+
+    def __init__(self, session: aiohttp.ClientSession, host: str, token: str) -> None:
+        self._session = session
+        self.host = host
+        self._token = token
+
+    @property
+    def _url(self) -> str:
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"http://{host}:{AGENT_PORT}/"
+
+    async def _get(self, cmd: str, **params: Any) -> aiohttp.ClientResponse:
+        q = {"cmd": cmd, "token": self._token, **{k: str(v) for k, v in params.items()}}
+        try:
+            r = await self._session.get(self._url, params=q, timeout=TIMEOUT)
+        except (aiohttp.ClientError, TimeoutError) as e:
+            raise Eo1Error(f"cannot reach the frame at {self.host}: {e.__class__.__name__}") from e
+        if r.status == 403:
+            r.release()
+            raise AuthError("the frame refused the access code")
+        if r.status >= 400:
+            text = await r.text()
+            raise Eo1Error(f"the frame: {cmd}: {r.status} {text[:200]}")
+        return r
+
+    async def cmd(self, cmd: str, **params: Any) -> dict[str, Any]:
+        async with await self._get(cmd, **params) as r:
+            return await r.json(content_type=None)
+
+    async def status(self) -> dict[str, Any]:
+        return await self.cmd("status")
+
+    async def screenshot(self, width: int = 540) -> bytes:
+        async with await self._get("screenshot", w=width, q=80) as r:
+            return await r.read()

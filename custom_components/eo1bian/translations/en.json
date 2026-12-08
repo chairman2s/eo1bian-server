@@ -1,0 +1,69 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "eo1bian-server",
+        "description": "The server that picks what the EO1 plays.",
+        "data": {"server": "Server address", "notify_key": "Notification key (NOTIFY_KEY on the server)"},
+        "data_description": {
+          "server": "For example http://192.168.1.13:8090",
+          "notify_key": "Leave empty if notifications are off on the server."
+        }
+      },
+      "frame": {
+        "title": "The frame itself",
+        "description": "For the screen, its brightness and a screenshot, Home Assistant talks to the frame directly. Leave the access code empty to skip this.",
+        "data": {"frame": "Frame address", "frame_token": "Access code (token= in the frame's eo1.txt)"}
+      },
+      "reauth_confirm": {
+        "title": "The frame refused the access code",
+        "data": {"frame_token": "Access code (token= in the frame's eo1.txt)"}
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach eo1bian-server at that address.",
+      "cannot_connect_frame": "Cannot reach the frame at that address.",
+      "invalid_auth": "The frame refused that access code."
+    },
+    "abort": {
+      "already_configured": "This server is set up already.",
+      "reauth_successful": "The access code works again."
+    }
+  },
+  "entity": {
+    "light": {"screen": {"name": "Screen"}},
+    "camera": {"screenshot": {"name": "Screen"}},
+    "image": {"now_showing_image": {"name": "Now showing"}},
+    "button": {"next": {"name": "Next"}, "previous": {"name": "Previous"}},
+    "number": {"display_time": {"name": "Display time"}},
+    "sensor": {
+      "now_showing": {"name": "Now showing"},
+      "room_light": {"name": "Room light"},
+      "temperature": {"name": "Temperature"}
+    },
+    "switch": {"auto_brightness": {"name": "Automatic brightness"}, "album": {"name": "Album {album}"}},
+    "notify": {"notify": {"name": "Notification"}}
+  },
+  "services": {
+    "show_notification": {
+      "name": "Show a notification",
+      "description": "Shows a message over the art on the EO1. It waits while the screen sleeps.",
+      "fields": {
+        "message": {"name": "Message", "description": "Up to 1000 characters; cut to fit."},
+        "title": {"name": "Title", "description": "Bold, above the message."},
+        "seconds": {"name": "Seconds", "description": "How long it shows."},
+        "urgent": {"name": "Urgent", "description": "Ahead of the others that wait."},
+        "tag": {"name": "Tag", "description": "To update or clear it later: a new one with the same tag replaces it."},
+        "config_entry_id": {"name": "Frame", "description": "Only needed with more than one EO1."}
+      }
+    },
+    "clear_notification": {
+      "name": "Clear a notification",
+      "description": "Takes a notification off the EO1, or all of them.",
+      "fields": {
+        "tag": {"name": "Tag", "description": "The one to clear; empty clears all."},
+        "config_entry_id": {"name": "Frame", "description": "Only needed with more than one EO1."}
+      }
+    }
+  }
+}
