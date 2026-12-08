@@ -9,6 +9,7 @@ from homeassistant.const import LIGHT_LUX, EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .api import media_url
 from .coordinator import Eo1ConfigEntry, FrameCoordinator, ServerCoordinator
 from .entity import Eo1Entity
 
@@ -50,7 +51,7 @@ class NowShowing(Eo1Entity[ServerCoordinator], SensorEntity):
             "album": now.get("album"),
             "kind": now.get("kind"),
             "id": now.get("id"),
-            "picture_url": base + now["preview"] if now.get("preview") else None,
+            "picture_url": media_url(base, now.get("preview")),
             "seconds_left": now.get("remaining_s"),
             "next_title": nxt.get("title"),
             "next_album": nxt.get("album"),

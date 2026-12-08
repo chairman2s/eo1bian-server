@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import aiohttp
@@ -9,6 +10,15 @@ import aiohttp
 from .const import AGENT_PORT
 
 TIMEOUT = aiohttp.ClientTimeout(total=10)
+
+
+# what the server's pictures look like (src/eo1server/app.py); anything else is not fetched: "base + url" with a
+# url like "@other.host/x" would go to another host
+MEDIA_PATH = re.compile(r"^/media/(?:img|note)/[0-9a-f]{20}(?:\.poster)?\.jpg$")
+
+
+def media_url(base: str, path: object) -> str | None:
+    return base + path if isinstance(path, str) and MEDIA_PATH.match(path) else None
 
 
 class Eo1Error(Exception):
@@ -67,9 +77,12 @@ class Server:
 
         await self._call("DELETE", "/api/notify" + (f"/{quote(tag, safe='')}" if tag else ""), auth=True)
 
-    async def image(self, url: str) -> bytes:
+    async def image(self, path: str) -> bytes:
+        url = media_url(self.base, path)
+        if url is None:
+            raise Eo1Error(f"not a picture of the server's: {path!r}")
         try:
-            async with self._session.get(self.base + url, timeout=TIMEOUT) as r:
+            async with self._session.get(url, timeout=TIMEOUT) as r:
                 r.raise_for_status()
                 return await r.read()
         except (aiohttp.ClientError, TimeoutError) as e:

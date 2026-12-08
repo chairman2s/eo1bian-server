@@ -17,7 +17,7 @@ AGENT = "http://192.168.1.41:2324/"
 
 STATUS = {
     "now": {"id": "abc", "title": "Tree", "album": "Christmas", "kind": "picture",
-            "preview": "/media/img/abc.jpg", "remaining_s": 120.0},
+            "preview": "/media/img/0123456789abcdef0123.jpg", "remaining_s": 120.0},
     "next": {"id": "def", "title": "Snow", "album": "Christmas", "kind": "picture", "preview": "/media/img/def.jpg"},
     "albums": [{"name": "Christmas", "enabled": True, "ready": 52, "waiting": 0, "rejected": 0},
                {"name": "Own", "enabled": False, "ready": 2, "waiting": 0, "rejected": 1}],
@@ -53,7 +53,7 @@ async def test_entities(hass: HomeAssistant, entry):
     assert s.get("light.eo1_frame_screen").attributes["brightness"] == 180
     now = s.get("sensor.eo1_frame_now_showing")
     assert now.state == "Tree" and now.attributes["album"] == "Christmas"
-    assert now.attributes["picture_url"] == SERVER + "/media/img/abc.jpg"
+    assert now.attributes["picture_url"] == SERVER + "/media/img/0123456789abcdef0123.jpg"
     assert now.attributes["next_title"] == "Snow"
     assert s.get("switch.eo1_frame_album_christmas").state == "on"
     assert s.get("switch.eo1_frame_album_own").state == "off"
@@ -146,3 +146,11 @@ async def test_a_frame_that_is_away_does_not_hold_up_the_rest(hass: HomeAssistan
     await hass.async_block_till_done()
     assert hass.states.get("light.eo1_frame_screen").state == "unavailable"
     assert hass.states.get("sensor.eo1_frame_now_showing").state == "Tree"
+
+
+def test_only_the_servers_own_picture_paths_are_fetched():
+    from custom_components.eo1bian.api import media_url
+
+    assert media_url(SERVER, "/media/img/0123456789abcdef0123.jpg") == SERVER + "/media/img/0123456789abcdef0123.jpg"
+    for bad in ("@evil.example/x.jpg", "//evil.example/x.jpg", "/media/../etc/passwd", "http://x/y.jpg", None, 3):
+        assert media_url(SERVER, bad) is None
