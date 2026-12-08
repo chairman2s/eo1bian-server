@@ -83,13 +83,16 @@ async def test_notify_and_clear(hass: HomeAssistant, entry, aioclient_mock):
         DOMAIN, "show_notification", {"message": "Ding", "title": "Door", "seconds": 30, "tag": "door"}, blocking=True
     )
     await hass.services.async_call(
-        "notify", "send_message", {"entity_id": "notify.eo1_frame_notification", "message": "Hi"}, blocking=True
+        "notify",
+        "send_message",
+        {"entity_id": "notify.eo1_frame_notification", "message": "Hi", "title": "Test"},
+        blocking=True,
     )
     await hass.services.async_call(DOMAIN, "clear_notification", {"tag": "door"}, blocking=True)
     posts = [c for c in aioclient_mock.mock_calls if c[0] == "POST" and str(c[1]).endswith("/api/notify")]
     assert posts[0][2] == {"message": "Ding", "title": "Door", "seconds": 30.0, "tag": "door"}
     assert posts[0][3]["Authorization"] == "Bearer k"
-    assert posts[1][2] == {"message": "Hi"}
+    assert posts[1][2] == {"message": "Hi", "title": "Test"}
     assert any(c[0] == "DELETE" for c in aioclient_mock.mock_calls)
 
 
