@@ -73,3 +73,22 @@ The same endpoints the frame's control page uses. Return the new `status`.
 
 `GET /media/img/<key>.jpg`, `GET /media/img/<key>.poster.jpg`, `GET /media/vid/<key>.mp4`. Immutable (a
 changed source gets a new key): served with `Cache-Control: public, max-age=31536000, immutable`.
+
+## `GET /api/ui/photos`
+
+The ready pictures, for choosing living photos (see `design.md`). `status` carries `library_version`, which changes
+when this may have, and `living.available`.
+
+```json
+{"available": true, "version": 41, "photos": [
+  {"id": "3f1c…", "title": "Beach", "album": "Own", "preview": "/media/img/3f1c….jpg",
+   "on": true, "state": "waiting", "detail": null}
+]}
+```
+
+`state`: `off`, `waiting` (being made), `ready`, or `failed` (`detail` says why; the still plays). `available` is
+false when the server has no depth model (`DEPTH_MODEL`).
+
+## `PUT /api/ui/photos/{id}/living`
+
+Body `{"on": true}`. Returns the photos, as above. 404: no such photo; 409: not a ready picture; 503: no model.

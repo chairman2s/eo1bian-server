@@ -104,6 +104,42 @@ show_weather:
       selector:
         config_entry:
           integration: eo1bian
+show_sky:
+  fields:
+    direction:
+      default: south
+      selector:
+        select:
+          options:
+            - south
+            - west
+            - north
+            - east
+          translation_key: direction
+    location:
+      example: Hjemme
+      selector:
+        text:
+    seconds:
+      default: 120
+      selector:
+        number:
+          min: 5
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    urgent:
+      default: false
+      selector:
+        boolean:
+    tag:
+      default: sky
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: eo1bian
 clear_notification:
   fields:
     tag:

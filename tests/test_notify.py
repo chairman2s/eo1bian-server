@@ -275,3 +275,17 @@ def test_weather_with_little_data_and_odd_conditions():
     now = datetime(2026, 12, 9, 22, 0)
     for c in [*weathercard.CONDITIONS, "something-new"]:
         assert weathercard.card(weathercard.Weather(c, 0.4, now, daytime=False))
+
+
+def test_the_sky_picture(env):
+    client, _ = env
+    sky = {"latitude": 59.9, "longitude": 10.7, "now": "2026-12-11T23:00:00+01:00", "seconds": 30}
+    assert client.post("/api/sky", json=sky, headers=KEY).json()["tag"] == "sky"
+    assert client.get("/api/frame/state").json()["item"]["id"].startswith("note-")
+    assert client.get("/api/ui/status").json()["notification"] == {
+        "showing": {"title": "", "message": "", "picture": True, "ends_at": pytest.approx(0, abs=1e12)},
+        "waiting": 0,
+    }
+    assert client.post("/api/sky", json={**sky, "now": "2026-12-11T23:00:00"}, headers=KEY).status_code == 422
+    assert client.post("/api/sky", json={**sky, "latitude": 91}, headers=KEY).status_code == 422
+    assert client.post("/api/sky", json=sky).status_code == 401

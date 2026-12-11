@@ -192,8 +192,7 @@ class Player:
         if not path.is_file():
             cur = self._now()
             art = None
-            if cur and cur[1].rendition:
-                r = cur[1].rendition
+            if cur and (r := cur[1].shown):
                 art = self.config.cache_dir / (r.poster if r.kind is Kind.VIDEO and r.poster else r.file)
             data = notecard.card(art, note.title, note.message, note.picture)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -276,7 +275,7 @@ class Player:
             transition = self.transition
         items = []
         for e in chosen:
-            item = _frame_item(e)
+            item = _frame_item(e, still=True)
             item.update(duration=duration, size=e.rendition.size if e.rendition else 0)
             items.append(item)
         return {"items": items, "source": {"name": "eo1bian-server", "shuffle": True}, "transition": transition}
@@ -300,11 +299,33 @@ class Player:
 
     # ---- what the web UI reads ----
 
+    def photos(self) -> dict[str, Any]:
+        """GET /api/ui/photos: the pictures, and which are living photos."""
+        items = []
+        for e in self.catalog.entries():
+            if e.status is not Status.READY or not e.rendition or e.rendition.kind is not Kind.PICTURE:
+                continue
+            on = self.catalog.is_living(e)
+            state = "off" if not on else "ready" if e.living else "failed" if e.living_error else "waiting"
+            items.append(
+                {
+                    "id": e.key,
+                    "title": e.source.title,
+                    "album": e.source.album,
+                    "preview": media_url(e.rendition.file),
+                    "on": on,
+                    "state": state,
+                    "detail": e.living_error if state == "failed" else None,
+                }
+            )
+        items.sort(key=lambda i: (i["album"].lower(), i["title"].lower()))
+        return {"available": self.catalog.living_available, "version": self.catalog.version, "photos": items}
+
     def status(self) -> dict[str, Any]:
         """GET /api/ui/status (docs/web-api.md)."""
         with self._lock:
             note = self._note_step(start=False)
-            waiting = len(self.notes.waiting())
+            notes_waiting = len(self.notes.waiting())
             cur = self._now()
             nxt = self.catalog.get(self.cycle.peek_next() or "") if cur else None
             offline_entries = self._offline_entries()
@@ -352,17 +373,21 @@ class Player:
                 }
                 if note
                 else None,
-                "waiting": waiting,
+                "waiting": notes_waiting,
             },
+            "living": {"available": self.catalog.living_available},
+            "library_version": self.catalog.version,  # when it changes, GET /api/ui/photos has something new
             "server_time": self._clock(),
             "version": __version__,
         }
 
 
-def _frame_item(e: Entry) -> dict[str, Any]:
-    r = e.rendition
+def _frame_item(e: Entry, *, still: bool = False) -> dict[str, Any]:
+    r = e.rendition if still else e.shown
     assert r is not None
-    item: dict[str, Any] = {"id": e.key, "title": e.source.title}
+    # a living photo has its own id, so a frame showing the still notices
+    key = e.source.living_key if r is e.living else e.key
+    item: dict[str, Any] = {"id": key, "title": e.source.title}
     if r.kind is Kind.VIDEO:
         item["type"] = "video"
         item["native"] = {"url": media_url(r.file)}
@@ -375,13 +400,14 @@ def _frame_item(e: Entry) -> dict[str, Any]:
 
 
 def _ui_item(e: Entry, now: Now | None = None) -> dict[str, Any]:
-    r = e.rendition
+    r = e.shown
     assert r is not None
     d: dict[str, Any] = {
         "id": e.key,
         "title": e.source.title,
         "album": e.source.album,
         "kind": r.kind.value,
+        "living": e.living is not None,
         "preview": media_url(r.poster or r.file) if r.kind is Kind.VIDEO else media_url(r.file),
     }
     if now is not None:

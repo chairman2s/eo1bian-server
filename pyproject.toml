@@ -9,6 +9,9 @@ dependencies = [
     "uvicorn>=0.32",
     "pillow>=11",
     "pillow-heif>=0.20",
+    "onnxruntime>=1.32.0",
+    "numpy>=2.5.5",
+    "astronomy-engine>=2.1.19",
 ]
 
 [dependency-groups]

@@ -13,15 +13,15 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from importlib.resources import files
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from PIL import Image
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from . import frame_agent, notify, weathercard
-from .catalog import Catalog
+from . import frame_agent, notify, skycard, weathercard
+from .catalog import Catalog, NotAPhoto
 from .config import Config
 from .player import MAX_DISPLAY, MAX_TRANSITION, MIN_DISPLAY, MIN_TRANSITION, Player, UnknownAlbum
 
@@ -113,6 +113,23 @@ class WeatherPost(BaseModel):
             hours=[weathercard.Hour(**h.model_dump()) for h in self.hours],
             days=[weathercard.Day(**d.model_dump()) for d in self.days],
         )
+
+
+class SkyPost(BaseModel):
+    """docs/notifications.md: where and when, for the picture of the sky."""
+
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    now: AwareDatetime
+    direction: Literal["north", "east", "south", "west"] = "south"
+    location: str = Field("", max_length=60)
+    seconds: float = Field(120.0, ge=notify.MIN_SECONDS, le=notify.MAX_SECONDS)
+    urgent: bool = False
+    tag: str = Field("sky", max_length=100)
+
+
+class LivingSwitch(BaseModel):
+    on: bool
 
 
 class Settings(BaseModel):
@@ -220,6 +237,12 @@ def create_app(
         picture = weathercard.card(body.weather())
         return queue("", seconds=body.seconds, urgent=body.urgent, tag=body.tag, picture=picture)
 
+    @app.post("/api/sky", dependencies=[Depends(notify_key)])
+    def sky_post(body: SkyPost) -> Response:
+        """The sky right now (skycard.py), shown like a notification."""
+        view = skycard.View(body.latitude, body.longitude, body.now, body.direction, body.location)
+        return queue("", seconds=body.seconds, urgent=body.urgent, tag=body.tag, picture=skycard.card(view))
+
     def queue(message: str, *, urgent: bool, **fields: Any) -> Response:
         try:
             note, place = player.notes.post(message, urgent=urgent, **fields)
@@ -276,6 +299,22 @@ def create_app(
         except UnknownAlbum:
             raise HTTPException(404, f"no album called {name!r}") from None
         return _json(player.status())
+
+    @app.get("/api/ui/photos")
+    def ui_photos() -> Response:
+        return _json(player.photos())
+
+    @app.put("/api/ui/photos/{key}/living")
+    def ui_living(key: str, body: LivingSwitch) -> Response:
+        if body.on and not catalog.living_available:
+            raise HTTPException(503, "living photos are off: the server has no depth model (DEPTH_MODEL)")
+        try:
+            catalog.set_living(key, body.on)
+        except KeyError:
+            raise HTTPException(404, "no such photo") from None
+        except NotAPhoto:
+            raise HTTPException(409, "only pictures that are ready can be living photos") from None
+        return _json(player.photos())
 
     @app.put("/api/ui/settings")
     def ui_settings(body: Settings) -> Response:

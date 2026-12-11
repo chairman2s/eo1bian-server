@@ -117,3 +117,16 @@ like a notification with a picture. Home Assistant's `eo1bian.show_weather` fill
 | `hours` | empty | Up to 8 shown: `time`, `condition`, `temperature`, `precipitation`, `daytime`. |
 | `days` | empty | Up to 5 shown: `time`, `condition`, `high`, `low`, `precipitation`. |
 | `seconds`, `urgent`, `tag` | 120, false, `weather` | As for notifications. |
+
+## The sky
+
+`POST /api/sky` (the same key) draws the sky as seen from a place right now (`skycard.py`) and queues it like the
+weather. Nothing is fetched: the stars are in the package, the rest is computed. Home Assistant's
+`eo1bian.show_sky` fills in the home's position and the time.
+
+| Field | Default | |
+|---|---|---|
+| `latitude`, `longitude`, `now` | required | Degrees; local time with its offset. |
+| `direction` | `south` | `north`, `east`, `south` or `west`. |
+| `location` | empty | Shown below the sky. |
+| `seconds`, `urgent`, `tag` | 120, false, `sky` | As for notifications. |

@@ -10,6 +10,8 @@ from enum import StrEnum
 # rendition is rebuilt and the frame downloads it again under a new name.
 RECIPE_VERSION = 1
 
+LIVING_VERSION = 1  # the same for living photos (living.py)
+
 UNSORTED = "Unsorted"
 
 
@@ -63,6 +65,11 @@ class SourceFile:
         """Identifies this version of the source file and its rendition: a changed file gets a new key."""
         h = hashlib.sha256(f"{RECIPE_VERSION}\0{self.rel}\0{self.size}\0{self.mtime_ns}".encode())
         return h.hexdigest()[:20]
+
+    @property
+    def living_key(self) -> str:
+        """Names the living photo made from this version of the file."""
+        return hashlib.sha256(f"living {LIVING_VERSION}\0{self.key}".encode()).hexdigest()[:20]
 
     @property
     def title(self) -> str:

@@ -33,11 +33,17 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
 
+# The depth model for living photos: Depth Anything V2 Small (Apache 2.0), pinned and checked
+ADD --checksum=sha256:afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c \
+    https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx \
+    /app/models/depth.onnx
+
 COPY --from=build /app/.venv /app/.venv
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PHOTOS_DIR=/photos \
     DATA_DIR=/data \
+    DEPTH_MODEL=/app/models/depth.onnx \
     PYTHONUNBUFFERED=1
 
 # Runs as root on purpose: ZimaOS creates the /DATA/AppData bind-mount folder as root, so a non-root user could

@@ -60,6 +60,22 @@ forecasts; optionally `location`, `seconds`, `urgent`, `tag` (`weather` by defau
         seconds: 120
 ```
 
+`eo1bian.show_sky`: the stars, planets and Moon above the home right now, as through a window facing `direction`
+(`south` by default, `north`, `east`, `west`). Optionally `location`, `seconds`, `urgent`, `tag` (`sky` by default).
+
+```yaml
+# An hour and a half after sunset: the sky for five minutes
+- triggers:
+    - trigger: sun
+      event: sunset
+      offset: "01:30:00"
+  actions:
+    - action: eo1bian.show_sky
+      data:
+        direction: south
+        seconds: 300
+```
+
 `eo1bian.clear_notification`: `tag`, or nothing for all.
 
 ```yaml

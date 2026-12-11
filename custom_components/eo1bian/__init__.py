@@ -35,6 +35,7 @@ SERVICE_NOTIFY = "show_notification"
 SERVICE_CLEAR = "clear_notification"
 SERVICE_PICTURE = "show_picture"
 SERVICE_WEATHER = "show_weather"
+SERVICE_SKY = "show_sky"
 MAX_PICTURE_BYTES = 10 * 1024 * 1024
 ATTR_ENTRY = "config_entry_id"
 
@@ -64,6 +65,16 @@ WEATHER_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_ENTRY): cv.string,
         vol.Required("entity_id"): cv.entity_domain("weather"),
+        vol.Optional("location"): vol.All(cv.string, vol.Length(max=60)),
+        vol.Optional("seconds"): vol.All(vol.Coerce(float), vol.Range(min=5, max=3600)),
+        vol.Optional("urgent"): cv.boolean,
+        vol.Optional("tag"): vol.All(cv.string, vol.Length(max=100)),
+    }
+)
+SKY_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_ENTRY): cv.string,
+        vol.Optional("direction"): vol.In(["north", "east", "south", "west"]),
         vol.Optional("location"): vol.All(cv.string, vol.Length(max=60)),
         vol.Optional("seconds"): vol.All(vol.Coerce(float), vol.Range(min=5, max=3600)),
         vol.Optional("urgent"): cv.boolean,
@@ -116,6 +127,22 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     hass.services.async_register(DOMAIN, SERVICE_PICTURE, picture, schema=PICTURE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_WEATHER, weather, schema=WEATHER_SCHEMA)
+
+    async def sky(call: ServiceCall) -> None:
+        payload = {
+            "location": hass.config.location_name or "",
+            **{k: v for k, v in call.data.items() if k != ATTR_ENTRY},
+            # where the home is goes to the server on the LAN, and no further: the sky is computed there
+            "latitude": hass.config.latitude,
+            "longitude": hass.config.longitude,
+            "now": dt_util.now().isoformat(),
+        }
+        try:
+            await (await _server(call)).sky(payload)
+        except Eo1Error as e:
+            raise HomeAssistantError(str(e)) from e
+
+    hass.services.async_register(DOMAIN, SERVICE_SKY, sky, schema=SKY_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_CLEAR, clear, schema=CLEAR_SCHEMA)
     return True
 

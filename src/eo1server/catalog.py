@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from . import library, media
+from . import library, living, media
 from . import render as render_mod
 from .config import Config
 from .models import Kind, MediaInfo, Rejection, RejectReason, Rendition, SourceFile
@@ -49,6 +49,13 @@ class Entry:
     status: Status = Status.WAITING
     rendition: Rendition | None = None
     rejection: Rejection | None = None
+    living: Rendition | None = None  # its living photo, when that is switched on and made
+    living_error: str | None = None  # why it could not be made
+
+    @property
+    def shown(self) -> Rendition | None:
+        """What the frame plays; `rendition` stays the still (the offline copy needs it)."""
+        return self.living or self.rendition
 
     @property
     def key(self) -> str:
@@ -57,6 +64,14 @@ class Entry:
 
 def _priority(rel: str) -> int:
     return 1 if os.path.splitext(rel)[1].lower() in _VIDEO_EXT else 0
+
+
+_LIVING = "living:"  # in the queue: make this key's living photo. After everything else.
+_LIVING_PRIORITY = 2
+
+
+class NotAPhoto(ValueError):
+    """Only ready pictures can be living photos."""
 
 
 def _mb(n: int) -> str:
@@ -71,9 +86,12 @@ class Catalog:
         probe: Callable[[Path], MediaInfo] = media.probe,
         check: Callable[..., Rejection | None] = media.check,
         render: Callable[..., Rendition] = render_mod.render,
+        make_living: Callable[..., Rendition] = living.render_living,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.config = config
+        self._make_living = make_living
+        self._living_on: set[str] = set()  # library paths, so the choice outlives a changed file
         self._probe, self._check, self._render, self._clock = probe, check, render, clock
         self._lock = threading.RLock()
         self._entries: dict[str, Entry] = {}
@@ -111,6 +129,7 @@ class Catalog:
         """(what is being made now as (path, started_at) or None, how many are waiting)."""
         with self._lock:
             waiting = sum(1 for e in self._entries.values() if e.status is Status.WAITING)
+            waiting += sum(1 for k in self._queued if k.startswith(_LIVING))
             if self._work:
                 waiting -= 1
             return self._work, max(0, waiting)
@@ -129,6 +148,7 @@ class Catalog:
         """Ready and rejected files from the last run, so they play at once and nothing is made twice. The first
         scan then drops whatever is gone from the library."""
         _remove_temp_files(self.config.cache_dir)
+        self._load_living()
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -153,6 +173,7 @@ class Catalog:
                         continue  # made by an older recipe (RECIPE_VERSION): make it again
                 self._entries[e.key] = e
                 self._albums.add(e.source.album)
+                self._follow_living(e)
             self.version += 1
         log.info("catalog: %d files from the last run", len(self._entries))
 
@@ -228,6 +249,8 @@ class Catalog:
                     added += 1
                 elif e.status is Status.WAITING and key not in self._queued:
                     self._enqueue(sf)  # failed with a "try again later" error: try again now
+                else:
+                    self._follow_living(e)
             for k in [k for k in self._failures if k not in seen]:
                 del self._failures[k]
             self._albums = {e.source.album for e in self._entries.values()}
@@ -245,6 +268,7 @@ class Catalog:
         now = self._clock()
         with self._lock:
             live = set(self._entries)
+            live |= {e.source.living_key for e in self._entries.values() if e.source.rel in self._living_on}
         on_disk: set[str] = set()
         for sub in ("img", "vid"):
             folder = self.config.cache_dir / sub
@@ -269,10 +293,127 @@ class Catalog:
         for key in [k for k in self._removed_at if k not in on_disk]:
             del self._removed_at[key]
 
+    # ---- living photos (living.py) ----
+
+    @property
+    def living_available(self) -> bool:
+        return living.available(self.config.depth_model)
+
+    def is_living(self, e: Entry) -> bool:
+        with self._lock:
+            return e.source.rel in self._living_on
+
+    def set_living(self, key: str, on: bool) -> None:
+        """Switches a photo's living version on (it is made in the background) or off. KeyError, NotAPhoto."""
+        with self._lock:
+            e = self._entries[key]
+            if on and (e.status is not Status.READY or not e.rendition or e.rendition.kind is not Kind.PICTURE):
+                raise NotAPhoto(e.source.rel)
+            before = set(self._living_on)
+            (self._living_on.add if on else self._living_on.discard)(e.source.rel)
+            try:
+                self._save_living()
+            except OSError:
+                self._living_on = before
+                raise
+            e.living_error = None
+            self._follow_living(e)
+            self.version += 1
+
+    @property
+    def _living_path(self) -> Path:
+        return self.config.data_dir / "living.json"
+
+    def _load_living(self) -> None:
+        try:
+            self._living_on = {str(x) for x in json.loads(self._living_path.read_text(encoding="utf-8"))["on"]}
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.warning("ignoring unreadable %s: %s", self._living_path, e)
+
+    def _save_living(self) -> None:
+        self.config.data_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self._living_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"on": sorted(self._living_on)}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self._living_path)
+
+    def _follow_living(self, e: Entry) -> None:
+        """Brings an entry in line with its switch: uses the living photo, queues it, or drops it. Call with the
+        lock held."""
+        wanted = e.source.rel in self._living_on and e.status is Status.READY and self.living_available
+        if not wanted or not e.rendition or e.rendition.kind is not Kind.PICTURE:
+            e.living = None
+            return
+        if e.living or e.living_error:
+            return
+        k = e.source.living_key
+        video, poster = f"vid/{k}.mp4", f"img/{k}.poster.jpg"
+        cache = self.config.cache_dir
+        if (cache / video).is_file() and (cache / poster).is_file():
+            e.living = Rendition(Kind.VIDEO, video, (cache / video).stat().st_size, poster)
+            self.version += 1
+        elif _LIVING + e.key not in self._queued:
+            self._seq += 1
+            self._queued.add(_LIVING + e.key)
+            self._queue.put((_LIVING_PRIORITY, self._seq, _LIVING + e.key))
+
+    def _process_living(self, queued: str) -> None:
+        key = queued.removeprefix(_LIVING)
+
+        def unwanted() -> bool:
+            with self._lock:
+                e = self._entries.get(key)
+                return self._stop.is_set() or e is None or e.source.rel not in self._living_on
+
+        with self._lock:
+            e = self._entries.get(key)
+            if e is None or unwanted():
+                self._queued.discard(queued)
+                return
+            sf = e.source
+            self._work = (sf.rel, self._clock())
+        error: str | None = None
+        try:
+            made = self._make_living(
+                self.config.photos_dir / sf.rel,
+                self.config.depth_model,
+                self.config.cache_dir,
+                sf.living_key,
+                self.config.nice,
+                unwanted,
+            )
+            if made.size > self.config.limits.max_video_bytes:
+                self._delete_rendition(made)
+                error = f"{_mb(made.size)} as a video, the limit is {_mb(self.config.limits.max_video_bytes)}"
+        except living.Stopped:
+            pass
+        except (OSError, render_mod.RenderError, subprocess.TimeoutExpired) as err:
+            error = str(err)
+        except Exception as err:
+            log.exception("unexpected error with the living photo of %s", sf.rel)
+            error = f"unexpected error: {err}"
+        with self._lock:
+            self._work = None
+            self._queued.discard(queued)
+            current = self._entries.get(key)
+            if current is None:
+                return
+            if error is not None:
+                current.living_error = self._for_people(error)
+                log.warning("no living photo of %s: %s", sf.rel, current.living_error)
+            elif not self._stop.is_set():
+                self._follow_living(current)  # uses it, or queues it again if it was switched off and on meanwhile
+            self.version += 1
+
     # ---- making renditions ----
 
     def process(self, key: str) -> None:
-        """Probes, checks and renders one waiting file. Runs in a worker thread (or directly, in tests)."""
+        """Probes, checks and renders one waiting file (or its living photo). Runs in a worker thread (or
+        directly, in tests)."""
+        if key.startswith(_LIVING):
+            self._process_living(key)
+            return
         with self._lock:
             e = self._entries.get(key)
             if e is None or e.status is not Status.WAITING:
@@ -328,6 +469,7 @@ class Catalog:
             else:
                 current.rendition = rendition
                 current.status = Status.READY
+                self._follow_living(current)
             self.version += 1
             self._dirty = True
 

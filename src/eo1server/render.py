@@ -31,7 +31,7 @@ import math
 import os
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from PIL import Image, ImageCms, ImageFilter
@@ -73,11 +73,50 @@ def render(src: Path, info: MediaInfo, cache_dir: Path, key: str, nice: int = 10
             os.replace(tmp, dst)
         return Rendition(Kind.PICTURE, f"img/{key}.jpg", dst.stat().st_size)
 
-    vid_dir = cache_dir / "vid"
+    return _video_rendition(lambda dst: _render_video(src, info, dst, nice), cache_dir, key, nice)
+
+
+def render_frames(frames: Callable[[], Iterator[bytes]], fps: int, cache_dir: Path, key: str, nice: int) -> Rendition:
+    """A video rendition from upright W×H RGB frames made here (living.py)."""
+
+    def make(dst: Path) -> None:
+        source = [
+            "-f",
+            "rawvideo",
+            "-pixel_format",
+            "rgb24",
+            "-video_size",
+            f"{W}x{H}",
+            "-framerate",
+            str(fps),
+            "-i",
+            "-",
+        ]
+        _run_ffmpeg([*source, *_video_args(fps, "film", dst)], nice, stdin_chunks=frames())
+
+    return _video_rendition(make, Path(cache_dir), key, nice)
+
+
+def filled_picture(src: Path, size: tuple[int, int]) -> Image.Image:
+    """The picture upright, scaled to fill `size` and cropped to it around its middle."""
+    with open(src, "rb") as f:
+        try:
+            with Image.open(f) as im:
+                out = _fit_picture(im, exif_orientation(im), size, cover=True)
+        except Exception as e:
+            raise RenderError(f"cannot decode the picture ({_short(e)})") from e
+    x, y = max(0, (out.width - size[0]) // 2), max(0, (out.height - size[1]) // 2)
+    return out.crop((x, y, x + size[0], y + size[1]))
+
+
+def _video_rendition(make: Callable[[Path], None], cache_dir: Path, key: str, nice: int) -> Rendition:
+    """Runs make(temp file) and puts the video and its poster in place together."""
+    img_dir, vid_dir = cache_dir / "img", cache_dir / "vid"
+    img_dir.mkdir(parents=True, exist_ok=True)
     vid_dir.mkdir(parents=True, exist_ok=True)
     dst, poster = vid_dir / f"{key}.mp4", img_dir / f"{key}.poster.jpg"
     with _temp(vid_dir, key, ".mp4") as tmp_mp4, _temp(img_dir, key, ".jpg") as tmp_jpg:
-        _render_video(src, info, tmp_mp4, nice)
+        make(tmp_mp4)
         _render_poster(tmp_mp4, tmp_jpg, nice)
         os.replace(tmp_jpg, poster)
         try:
@@ -125,12 +164,16 @@ def _render_picture(src: Path, dst: Path, nice: int) -> None:
         raise RenderError(f"cannot write the picture ({_short(e)})") from e
 
 
-def _fit_picture(im: Image.Image, orientation: int) -> Image.Image:
-    """The first frame, upright, sRGB RGB, scaled to fit exactly inside W×H (build.py's recipe)."""
+def _fit_picture(
+    im: Image.Image, orientation: int, size: tuple[int, int] = (W, H), *, cover: bool = False
+) -> Image.Image:
+    """The first frame, upright, sRGB RGB, scaled to fit exactly inside `size` (build.py's recipe), or with cover
+    to fill it and reach past it one way."""
+    pick = max if cover else min
     swap = orientation in (5, 6, 7, 8)  # stored sideways: the display size is the stored size turned
     sw, sh = im.size
     dw, dh = (sh, sw) if swap else (sw, sh)
-    s = min(W / dw, H / dh)
+    s = pick(size[0] / dw, size[1] / dh)
     if s < 1:  # JPEG: decode at a reduced scale no smaller than needed (draft size is in stored orientation)
         im.draft(im.mode, (math.ceil(sw * s), math.ceil(sh * s)))
     icc = im.info.get("icc_profile")
@@ -147,7 +190,7 @@ def _fit_picture(im: Image.Image, orientation: int) -> Image.Image:
     # Resize in stored orientation (fewer pixels to turn), then turn
     sw, sh = im.size
     dw, dh = (sh, sw) if swap else (sw, sh)
-    s = min(W / dw, H / dh)
+    s = pick(size[0] / dw, size[1] / dh)
     tw, th = max(1, round(dw * s)), max(1, round(dh * s))
     target = (th, tw) if swap else (tw, th)
     shrink = tw < dw

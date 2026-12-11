@@ -40,6 +40,7 @@ class Config:
     notify_key: str = ""  # Home Assistant's key for posting notifications; none: notifications are off
     frame_token: str = ""  # the frame's access code: lets the server tell it to look for a notification at once
     frame_address: str = ""  # where that code may go; never to whoever polled last (anyone on the LAN can poll)
+    depth_model: Path | None = None  # the depth model (ONNX) living photos need; none: they are off
     limits: Limits = Limits()
 
     @property
@@ -63,6 +64,7 @@ class Config:
             notify_key=os.environ.get("NOTIFY_KEY", "").strip(),
             frame_token=os.environ.get("FRAME_TOKEN", "").strip(),
             frame_address=os.environ.get("FRAME_ADDRESS", "").strip(),
+            depth_model=Path(v) if (v := os.environ.get("DEPTH_MODEL", "").strip()) else None,
             limits=Limits(
                 max_video_seconds=_float("MAX_VIDEO_SECONDS", 60.0),
                 max_video_bytes=_int("MAX_VIDEO_MB", 35) * 1024 * 1024,

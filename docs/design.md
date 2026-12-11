@@ -255,3 +255,13 @@ Built in this order; each is useful on its own.
   - Screen switch, brightness and screenshot camera, from the frame's agent.
   - Now playing sensor, next/prev buttons, album switches and display time, from the server.
   - `notify` for notifications.
+
+## Living photos (2026-12-11)
+
+- A chosen picture becomes a 14 s seamless video: a depth model (Depth Anything V2 Small, ONNX, on the CPU) and a
+  virtual camera on a small ellipse (`living.py`). Chosen per photo in the web UI: drawings and text look wavy.
+- Made from the original file, so photos larger than about 1300×2300 stay sharp; the output is always 1080×1920.
+  It fills the screen (cropped), unlike a still.
+- The choice is kept by library path (`living.json`), so it outlives a changed file. The still stays: the offline
+  copy uses it, and the frame shows it until the video is ready or if it fails.
+- The model (99 MB) is in the Docker image, pinned by checksum. Without `DEPTH_MODEL` the feature is off.

@@ -211,3 +211,12 @@ async def test_show_weather_collects_the_numbers(hass: HomeAssistant, entry, aio
     assert len(body["hours"]) == 8 and body["hours"][0]["condition"] == "snowy" and body["hours"][0]["daytime"] is False
     assert len(body["days"]) == 5 and body["high"] == 2 and body["low"] == -3
     assert body["seconds"] == 60
+
+
+async def test_show_sky_sends_where_and_when(hass: HomeAssistant, entry, aioclient_mock):
+    aioclient_mock.post(f"{SERVER}/api/sky", json={"tag": "sky", "place": 1})
+    hass.config.latitude, hass.config.longitude = 59.9, 10.7
+    await hass.services.async_call(DOMAIN, "show_sky", {"direction": "north", "seconds": 60}, blocking=True)
+    body = next(c[2] for c in aioclient_mock.mock_calls if str(c[1]).endswith("/api/sky"))
+    assert (body["latitude"], body["longitude"], body["direction"]) == (59.9, 10.7, "north")
+    assert body["seconds"] == 60 and body["now"][-6] in "+-"  # local time with its offset
